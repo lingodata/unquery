@@ -1,57 +1,57 @@
 # UnQuery: Universal Query String Filter
 
-Especificação e implementação de referência do **UnQuery**, parte da família **LingoData** de especificações abertas para interoperabilidade de dados.
+Specification and reference implementation of **UnQuery**, part of the **LingoData** family of open specifications for data interoperability.
 
-O UnQuery é uma linguagem de filtros que pode ser escrita de três formas (JSON, uma sintaxe SQL pequena e uma query string de URL) e que, depois de lida, vira sempre o mesmo modelo de filtro. Esse modelo pode ser avaliado em memória contra documentos ou traduzido para a consulta de uma fonte de dados (MongoDB, PostgreSQL, Notion). Analogia: as três sintaxes são três línguas faladas numa reunião, o modelo é a ata única, e cada tradutor reescreve a ata na língua de uma fonte de dados.
+UnQuery is a filter language that can be written in three forms (JSON, a small SQL syntax and a URL query string) and that, once read, always becomes the same filter model. This model can be evaluated in memory against documents or translated into a query for a data source (MongoDB, PostgreSQL, Notion). Analogy: the three syntaxes are three languages spoken in a meeting, the model is the single set of minutes, and each translator rewrites the minutes in the language of a data source.
 
-## Estrutura do repositório
+## Repository structure
 
-- `spec/`: a especificação (Markdown com regras em YAML, um arquivo por seção), licença Apache 2.0 (`spec/LICENSE`). É a fonte da verdade. Índice em [`spec/README.md`](spec/README.md).
-- `packages/`: a implementação de referência em TypeScript (`@unquery/*`), licença Apache 2.0.
-- `conformance/`: vetores de conformidade em JSON, independentes de linguagem, cada um ligado a um código de regra da spec. Ver [`conformance/README.md`](conformance/README.md) e [`conformance/COVERAGE.md`](conformance/COVERAGE.md).
-- `docs/`: decisões (`docs/decisions.md`), problemas encontrados na spec (`docs/spec-issues.md`), design e plano da implementação (`docs/superpowers/`) e o resumo da sessão (`docs/changelog/`).
+- `spec/`: the specification (Markdown with rules in YAML, one file per section), Apache 2.0 license (`spec/LICENSE`). It is the source of truth. Index in [`spec/README.md`](spec/README.md).
+- `packages/`: the reference implementation in TypeScript (`@unquery/*`), Apache 2.0 license.
+- `conformance/`: conformance vectors in JSON, language independent, each linked to a spec rule code. See [`conformance/README.md`](conformance/README.md) and [`conformance/COVERAGE.md`](conformance/COVERAGE.md).
+- `docs/`: decisions (`docs/decisions.md`), problems found in the spec (`docs/spec-issues.md`), design and plan of the implementation (`docs/superpowers/`) and the session summary (`docs/changelog/`).
 
 
-## Pacotes
+## Packages
 
-Os pacotes estão publicados no npm (versão 0.1.0, ESM, Node >= 24): `npm install @unquery/core` (ou `bun add @unquery/core`), mais o tradutor desejado.
+The packages are published on npm (version 0.1.0, ESM, Node >= 24): `npm install @unquery/core` (or `bun add @unquery/core`), plus the translator you want.
 
-- `@unquery/core` ([README](packages/core/README.md)): o modelo de filtro, os analisadores das três sintaxes (`parseJsonFilter`, `parseSqlFilter`, `parseQueryString`), o avaliador em memória (`evaluate`), os limites de segurança, os erros (`UnQueryError`) e a declaração de conformidade.
-- `@unquery/mongodb` ([README](packages/mongodb/README.md)): traduz o modelo para um filtro do MongoDB em Extended JSON v2 canônico (`toMongoFilter`).
-- `@unquery/postgres` ([README](packages/postgres/README.md)): traduz o modelo para um fragmento `WHERE` parametrizado, `{ text, params }` (`toPostgresWhere`), com colunas mapeadas e caminhos em JSONB. Os testes executam o SQL de verdade em um PostgreSQL 18 compilado para WebAssembly (PGlite).
-- `@unquery/notion` ([README](packages/notion/README.md)): traduz o modelo para o objeto `filter` da consulta de uma data source do Notion (`toNotionFilter`).
+- `@unquery/core` ([README](packages/core/README.md)): the filter model, the parsers for the three syntaxes (`parseJsonFilter`, `parseSqlFilter`, `parseQueryString`), the in-memory evaluator (`evaluate`), the security limits, the errors (`UnQueryError`) and the conformance declaration.
+- `@unquery/mongodb` ([README](packages/mongodb/README.md)): translates the model into a MongoDB filter in canonical Extended JSON v2 (`toMongoFilter`).
+- `@unquery/postgres` ([README](packages/postgres/README.md)): translates the model into a parameterized `WHERE` fragment, `{ text, params }` (`toPostgresWhere`), with mapped columns and JSONB paths. The tests run the real SQL on a PostgreSQL 18 compiled to WebAssembly (PGlite).
+- `@unquery/notion` ([README](packages/notion/README.md)): translates the model into the `filter` object of a Notion data source query (`toNotionFilter`).
 
-## Conformidade declarada
+## Declared conformance
 
-Conjuntos de operadores da spec (seção 6, `06-conformance.md`):
+Operator sets of the spec (section 6, `06-conformance.md`):
 
-- `@unquery/core`: **Core + Array + Regex**. O conjunto geoespacial não é suportado: os operadores geoespaciais são reconhecidos e validados pelo analisador, mas o avaliador falha ao usá-los.
-- `@unquery/mongodb`: **Core + Array + Regex**. Núcleo (`eq`, `ne`, `in`, `nin`, `gt`, `gte`, `lt`, `lte`, `exists`, `like`) mais `all`, `size`, `elemMatch` e `regex`. Sem geoespacial. Índice em caminho (`items[0]`) falha (`PATH_INDEX`), e algumas formas de `@elemMatch` também (D37).
-- `@unquery/postgres`: **Core + Array + Regex**. Núcleo mais `all`, `size`, `elemMatch` e `regex`, e os nós lógicos `and`, `or`, `nor`, `not`. Sem geoespacial.
-- `@regex` nos tradutores segue o dialeto da fonte (`REGEX_DIALECT`, `REGEX_PROVIDER_PASSTHROUGH`): o padrão vai sem tradução, como valor ligado, para o PCRE2 do MongoDB ou para as expressões POSIX do PostgreSQL; padrões simples casam igual em strings sem quebra de linha, outros podem casar diferente do avaliador (ECMAScript). As flags `d` e `g` são ignoradas; `y` prende o casamento ao início da string (`REGEX_FLAGS`), e flags sem forma na fonte, `y` inclusive, falham (`REGEX_UNSUPPORTED_FAIL`).
-- `undefined` dentro de array, objeto, `$set` ou `$map` de um operando faz o filtro falhar (`NULL_UNDEFINED_IN_OPERAND`), exceto como elemento da lista de `in`/`nin`; elemento `undefined` de array do documento conta como `null` (`NULL_UNDEFINED_ELEMENT`).
-- `@unquery/notion`: **não cumpre o nível Core** (falta `like`) e o conjunto Array fica incompleto (faltam `size` e `elemMatch`); a declaração traz `level: null` e `missing: ["like", "size", "elemMatch"]`. Núcleo menos `like`, mais `all`. Sem `size`, `regex` nem geoespacial. O tradutor exige o mapa de tipos das propriedades.
+- `@unquery/core`: **Core + Array + Regex**. The geospatial set is not supported: geospatial operators are recognized and validated by the parser, but the evaluator fails when using them.
+- `@unquery/mongodb`: **Core + Array + Regex**. Core (`eq`, `ne`, `in`, `nin`, `gt`, `gte`, `lt`, `lte`, `exists`, `like`) plus `all`, `size`, `elemMatch` and `regex`. No geospatial. An index in a path (`items[0]`) fails (`PATH_INDEX`), and so do some forms of `@elemMatch` (D37).
+- `@unquery/postgres`: **Core + Array + Regex**. Core plus `all`, `size`, `elemMatch` and `regex`, and the logical nodes `and`, `or`, `nor`, `not`. No geospatial.
+- `@regex` in the translators follows the source dialect (`REGEX_DIALECT`, `REGEX_PROVIDER_PASSTHROUGH`): the pattern goes untranslated, as a bound value, to MongoDB's PCRE2 or PostgreSQL's POSIX expressions; simple patterns match the same on strings without line breaks, others may match differently from the evaluator (ECMAScript). The flags `d` and `g` are ignored; `y` anchors the match to the start of the string (`REGEX_FLAGS`), and flags with no form in the source, `y` included, fail (`REGEX_UNSUPPORTED_FAIL`).
+- `undefined` inside an array, object, `$set` or `$map` of an operand makes the filter fail (`NULL_UNDEFINED_IN_OPERAND`), except as an element of the `in`/`nin` list; an `undefined` element of a document array counts as `null` (`NULL_UNDEFINED_ELEMENT`).
+- `@unquery/notion`: **does not meet the Core level** (`like` is missing) and the Array set is incomplete (`size` and `elemMatch` are missing); the declaration carries `level: null` and `missing: ["like", "size", "elemMatch"]`. Core minus `like`, plus `all`. No `size`, `regex` or geospatial. The translator requires the type map of the properties.
 
-Cada tradutor exporta essa declaração em `conformance` (`level`, `sets` e, quando não cumpre o nível, `missing`; D23).
+Each translator exports this declaration in `conformance` (`level`, `sets` and, when it does not meet the level, `missing`; D23).
 
-Operador não suportado por um tradutor falha com `OPS_UNSUPPORTED_FAIL`; nada é aproximado em silêncio. O relatório por regra e por pacote está em [`conformance/COVERAGE.md`](conformance/COVERAGE.md).
+An operator not supported by a translator fails with `OPS_UNSUPPORTED_FAIL`; nothing is silently approximated. The report per rule and per package is in [`conformance/COVERAGE.md`](conformance/COVERAGE.md).
 
-## Uso rápido
+## Quick start
 
-Instalação das dependências e, dentro do monorepo, importação pelo nome do pacote:
+Install the dependencies and, inside the monorepo, import by package name:
 
 ```ts
 import { parseQueryString, parseJsonFilter, evaluate } from "@unquery/core";
 
-// Query string -> modelo -> avaliação em memória
+// Query string -> model -> in-memory evaluation
 const { filter, controls } = parseQueryString("status=paid&total=>=100&@sort=-total", { controls: ["@sort"] });
 evaluate(filter, { status: "paid", total: 150 }); // true
 
-// JSON -> modelo
+// JSON -> model
 const f = parseJsonFilter({ status: "paid", total: { "@gte": 100 } });
 ```
 
-Tradutores:
+Translators:
 
 ```ts
 import { toMongoFilter } from "@unquery/mongodb";
@@ -59,61 +59,61 @@ import { toPostgresWhere } from "@unquery/postgres";
 import { toNotionFilter } from "@unquery/notion";
 
 toMongoFilter(f);
-// { $and: [ { status: { $eq: "paid" } }, { total: { $gte: { $numberInt: "100" } } } ] }  (EJSON v2 canônico)
+// { $and: [ { status: { $eq: "paid" } }, { total: { $gte: { $numberInt: "100" } } } ] }  (canonical EJSON v2)
 
 const { text, params } = toPostgresWhere(f, {
   documentColumn: null,
   fields: { status: { column: "status", type: "string" }, total: { column: "total", type: "number" } },
 });
 // text: (COALESCE("status" COLLATE "C" = $1::text, false) AND COALESCE(("total" <> 'NaN'::numeric AND "total" >= $2::numeric), false))
-// params: ["paid", 100]  (os valores nunca são concatenados ao SQL)
+// params: ["paid", 100]  (values are never concatenated into the SQL)
 
 toNotionFilter(f, { properties: { status: "select", total: "number" } });
 // { and: [ { property: "status", select: { equals: "paid" } }, { property: "total", number: { greater_than_or_equal_to: 100 } } ] }
-// (ou undefined quando o filtro casa com tudo)
+// (or undefined when the filter matches everything)
 ```
 
-Cada README de pacote tem os exemplos completos, as opções e a lista de erros.
+Each package README has the complete examples, the options and the list of errors.
 
-## Comandos
+## Commands
 
-Na raiz do repositório (Node 24 ou superior; Bun 1.2.19 para `test:bun`):
+At the repository root (Node 24 or higher; Bun 1.2.19 for `test:bun`):
 
-- `bun install`: instala as dependências do workspace.
-- `bun run verify`: build, typecheck, testes e conformidade.
-- `bun run link-local`: desenvolvimento entre repositórios (veja abaixo).
-- `bun run test:node`: todos os testes com `node --test` (pacotes e executor de vetores).
-- `bun run test:bun`: os mesmos testes no Bun, um arquivo por processo (ver abaixo).
-- `bun run test:temporal`: testes do núcleo em Node com `--harmony-temporal`, para exercitar os ramos com `Temporal` nativo.
-- `bun run typecheck`: verificação de tipos de todo o projeto.
-- `bun run build`: compila cada pacote para `dist/` (`tsc -b`).
-- `bun run conformance`: roda só os vetores de conformidade.
-- `bun run coverage`: lê as regras de `spec/sections/*.md`, conta vetores por regra e por pacote e regrava `conformance/COVERAGE.md`. Nenhuma regra pode aparecer como `missing`; as exceções ficam justificadas em `conformance/runner/not-testable.json`.
+- `bun install`: installs the workspace dependencies.
+- `bun run verify`: build, typecheck, tests and conformance.
+- `bun run link-local`: development across repositories (see below).
+- `bun run test:node`: all tests with `node --test` (packages and vector runner).
+- `bun run test:bun`: the same tests on Bun, one file per process (see below).
+- `bun run test:temporal`: core tests on Node with `--harmony-temporal`, to exercise the branches with native `Temporal`.
+- `bun run typecheck`: type checking of the whole project.
+- `bun run build`: compiles each package to `dist/` (`tsc -b`).
+- `bun run conformance`: runs only the conformance vectors.
+- `bun run coverage`: reads the rules from `spec/sections/*.md`, counts vectors per rule and per package and rewrites `conformance/COVERAGE.md`. No rule may appear as `missing`; the exceptions are justified in `conformance/runner/not-testable.json`.
 
-Os testes de integração com servidores reais de MongoDB (`UNQUERY_MONGODB_URL`) e PostgreSQL (`UNQUERY_POSTGRES_URL`) são pulados quando a variável não está definida; o tradutor do Notion não tem teste contra a API real. Detalhes no README de cada pacote.
+The integration tests with real MongoDB (`UNQUERY_MONGODB_URL`) and PostgreSQL (`UNQUERY_POSTGRES_URL`) servers are skipped when the variable is not set; the Notion translator has no test against the real API. Details in each package README.
 
-## Como o `@ecson/core` é consumido
+## How `@ecson/core` is consumed
 
-Os operandos do UnQuery são valores ECSON (números, `$bigint`, `$date`, `$instant`, tipos Temporal e assim por diante), lidos e escritos pelo `@ecson/core` (D21). Ele é uma dependência do npm (`^0.1.0`), declarada em `packages/core/package.json` e em `devDependencies` do `package.json` da raiz.
+UnQuery operands are ECSON values (numbers, `$bigint`, `$date`, `$instant`, Temporal types and so on), read and written by `@ecson/core` (D21). It is an npm dependency (`^0.1.0`), declared in `packages/core/package.json` and in `devDependencies` of the root `package.json`.
 
-Até os pacotes estarem no npm, e para testar mudanças entre repositórios, o `bun install` não resolve os pacotes dos outros repositórios LingoData. Use `bun run link-local` (`scripts/link-local.sh`): ele instala as dependências do registro, liga por links simbólicos os pacotes dos outros repositórios a partir de cópias vizinhas e os compila. O UnQuery precisa do ECSON, por padrão em `../ecson`; o caminho pode ser trocado com a variável `ECSON_DIR` (`ESTYPE_DIR` e `UNQUERY_DIR` valem para os demais repositórios). O `package.json` e o `bun.lock` não mudam, e um `bun install` posterior desfaz os links.
+Until the packages are on npm, and to test changes across repositories, `bun install` does not resolve the packages of the other LingoData repositories. Use `bun run link-local` (`scripts/link-local.sh`): it installs the dependencies from the registry, links the packages of the other repositories by symbolic links from neighboring copies and builds them. UnQuery needs ECSON, by default in `../ecson`; the path can be changed with the variable `ECSON_DIR` (`ESTYPE_DIR` and `UNQUERY_DIR` apply to the other repositories). `package.json` and `bun.lock` do not change, and a later `bun install` undoes the links.
 
-Para desenvolver no repositório, os pacotes têm a condição personalizada `@unquery/source`, que aponta para `src/` e só funciona dentro deste monorepo (o `src/` não vai para o pacote npm).
+To develop in the repository, the packages have the custom condition `@unquery/source`, which points to `src/` and only works inside this monorepo (`src/` does not go into the npm package).
 
-## Versões e publicação
+## Versions and publishing
 
-`bun scripts/release.ts set-version <versão>` muda a versão de todos os pacotes. A publicação é feita pelo workflow do GitHub Actions `.github/workflows/release.yml` (veja `docs/changelog/`).
+`bun scripts/release.ts set-version <version>` changes the version of all packages. Publishing is done by the GitHub Actions workflow `.github/workflows/release.yml` (see `docs/changelog/`).
 
 ## Bun 1.2.19
 
-A versão do Bun desta máquina é 1.2.19. Nela, o `node:test` descarta resultados quando vários arquivos de teste rodam numa só execução (uma falha no primeiro arquivo não é reportada). Por isso `bun run test:bun` executa `scripts/test-bun.ts`, que roda `bun test` uma vez por arquivo e falha se qualquer um falhar (D29). Se um Bun mais novo corrigir o problema, o script pode voltar a ser uma única chamada.
+The Bun version on this machine is 1.2.19. In it, `node:test` discards results when several test files run in a single execution (a failure in the first file is not reported). That is why `bun run test:bun` runs `scripts/test-bun.ts`, which runs `bun test` once per file and fails if any of them fails (D29). If a newer Bun fixes the problem, the script can go back to a single call.
 
-## Decisões e problemas da spec
+## Decisions and spec problems
 
-- `docs/decisions.md`: decisões da implementação (`D01` a `D33`), citadas no código e nos testes.
-- `docs/spec-issues.md`: lacunas e ambiguidades da spec (`S01` a `S33`), cada uma com a interpretação adotada e, quando a spec já decidiu, o status "resolvido pela spec". A spec em si não foi alterada.
-- `docs/changelog/2026-11-13-reference-implementation.md`: resumo da sessão de implementação, com aprendizados, lacunas e próximos passos.
+- `docs/decisions.md`: implementation decisions (`D01` to `D33`), cited in the code and in the tests.
+- `docs/spec-issues.md`: gaps and ambiguities in the spec (`S01` to `S33`), each with the adopted interpretation and, when the spec has already decided, the status "resolved by the spec". The spec itself was not changed.
+- `docs/changelog/2026-11-13-reference-implementation.md`: summary of the implementation session, with learnings, gaps and next steps.
 
-## Licenças
+## Licenses
 
-Apache 2.0. Copyright 2026 Gustavo Gondim. Veja [LICENSE](LICENSE).
+Apache 2.0. Copyright 2026 Gustavo Gondim. See [LICENSE](LICENSE).

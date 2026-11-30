@@ -1,19 +1,19 @@
 # @unquery/mongodb
 
-Tradutor do **UnQuery** para MongoDB: recebe o modelo de filtro (`Filter`, de `@unquery/core`) e devolve um documento de filtro do MongoDB em Extended JSON v2 canônico.
+**UnQuery** translator for MongoDB: takes the filter model (`Filter`, from `@unquery/core`) and returns a MongoDB filter document in canonical Extended JSON v2.
 
-Analogia: o `@unquery/core` entrega a ata da reunião; este pacote a reescreve na língua do MongoDB, sem nunca consultar o banco. A saída é só um papel escrito (JSON puro); quem o lê e o entrega ao banco é o driver.
+Analogy: `@unquery/core` hands over the meeting minutes; this package rewrites them in MongoDB's language, never consulting the database. The output is just a written sheet of paper (plain JSON); whoever reads it and hands it to the database is the driver.
 
-## Instalação
+## Installation
 
 ```sh
 npm install @unquery/core @unquery/mongodb
-# ou: bun add @unquery/core @unquery/mongodb
+# or: bun add @unquery/core @unquery/mongodb
 ```
 
-Somente ESM, requer Node 24 ou superior (também roda em Bun). O driver `mongodb` não é dependência deste pacote.
+ESM only, requires Node 24 or later (also runs on Bun). The `mongodb` driver is not a dependency of this package.
 
-## Uso
+## Usage
 
 ```ts
 import { parseJsonFilter } from "@unquery/core";
@@ -21,49 +21,49 @@ import { toMongoFilter } from "@unquery/mongodb";
 import { BSON, MongoClient } from "mongodb";
 
 const filter = parseJsonFilter({ status: "paid", total: { "@gte": 100 }, name: { "@like": "ana%" } });
-const mongoFilter = toMongoFilter(filter); // JSON puro, em EJSON v2 canônico
+const mongoFilter = toMongoFilter(filter); // plain JSON, in canonical EJSON v2
 
 const client = new MongoClient(url);
 const docs = await client.db("app").collection("orders").find(BSON.EJSON.deserialize(mongoFilter)).toArray();
 ```
 
-A saída é Extended JSON v2 canônico, não o filtro "nativo" do driver: números viram `{ "$numberInt": "5" }`, datas viram `{ "$date": { "$numberLong": "..." } }`, e assim por diante. Sempre passe o resultado por `EJSON.deserialize` (exportada como `BSON.EJSON` pelo driver `mongodb`, ou como `EJSON` pelo pacote `bson`) antes de usá-lo em `find`, `countDocuments` ou `aggregate`. Sem isso, o MongoDB leria `{ "$numberInt": "5" }` como um documento comum.
+The output is canonical Extended JSON v2, not the driver's "native" filter: numbers become `{ "$numberInt": "5" }`, dates become `{ "$date": { "$numberLong": "..." } }`, and so on. Always pass the result through `EJSON.deserialize` (exported as `BSON.EJSON` by the `mongodb` driver, or as `EJSON` by the `bson` package) before using it in `find`, `countDocuments` or `aggregate`. Without that, MongoDB would read `{ "$numberInt": "5" }` as a plain document.
 
 ## API
 
-- `toMongoFilter(filter): MongoFilter`: traduz o filtro. `MongoFilter` é `Record<string, unknown>` (JSON puro). Falha com `UnQueryError`: `OPS_UNSUPPORTED_FAIL` (categoria `unsupported`) para operador não suportado, e `PATH_ARRAYS`, `PATH_DOT_NOTATION`, `OPS_CORE` ou `NO_COERCION` (categoria `translation`) para caminho ou operando que o MongoDB não representa com exatidão.
-- `supportedOperators`: o conjunto de operadores aceito: o núcleo (`eq`, `ne`, `in`, `nin`, `gt`, `gte`, `lt`, `lte`, `exists`, `like`) mais `all` e `size`. `regex` e os operadores geoespaciais não são suportados.
-- `conformance`: declaração `{ spec: "unquery", version: "0.1.0", translator: "mongodb", level: "Core", sets: ["Array", "Regex"], operators }` (D23): cumpre o nível Core e os conjuntos Array e Regex.
-- `encodeOperand(valor)`: o codificador de operandos para EJSON v2 usado internamente, exportado para quem monta filtros à mão.
+- `toMongoFilter(filter): MongoFilter`: translates the filter. `MongoFilter` is `Record<string, unknown>` (plain JSON). Fails with `UnQueryError`: `OPS_UNSUPPORTED_FAIL` (category `unsupported`) for an unsupported operator, and `PATH_ARRAYS`, `PATH_DOT_NOTATION`, `OPS_CORE` or `NO_COERCION` (category `translation`) for a path or operand that MongoDB cannot represent exactly.
+- `supportedOperators`: the accepted set of operators: the core (`eq`, `ne`, `in`, `nin`, `gt`, `gte`, `lt`, `lte`, `exists`, `like`) plus `all` and `size`. `regex` and the geospatial operators are not supported.
+- `conformance`: declaration `{ spec: "unquery", version: "0.1.0", translator: "mongodb", level: "Core", sets: ["Array", "Regex"], operators }` (D23): meets the Core level and the Array and Regex sets.
+- `encodeOperand(value)`: the operand encoder for EJSON v2 used internally, exported for those who build filters by hand.
 
-## Mapeamento
+## Mapping
 
-- Caminho: segmentos unidos por `.`. Segmento só de dígitos falha (`PATH_NUMERIC_SEGMENT`: no MongoDB seria índice de array); índice `[n]` falha (`PATH_INDEX`: o segmento numérico do MongoDB também nomeia membro de objeto); segmento com `.` ou começando com `$` falha (`PATH_DOT_NOTATION`).
-- `elemMatch`: forma de documento vira `{ p: { $elemMatch: <filtro> } }`, e falha (`ELEM_MATCH`) quando o filtro casaria um documento sem campos (o MongoDB pula elementos que não são documentos); forma de valor vira `{ p: { $elemMatch: { $gte: ..., $lt: ... } } }` com `eq`, faixas, `in` sem `null` e `like`, cada operador uma vez; o resto falha (D37).
-- `regex` (`REGEX_DIALECT`, `REGEX_PROVIDER_PASSTHROUGH`): `{ p: { $regex: { $regularExpression: { pattern, options } } } }`, com o padrão sem tradução (dialeto PCRE2 do MongoDB) e as flags `i`, `m`, `s` como opções; `d` e `g` são ignoradas (`REGEX_FLAGS`); `y` (prende o casamento ao início da string, sem opção no MongoDB), `u`, `v` e NUL no padrão falham com `REGEX_UNSUPPORTED_FAIL`.
-- `undefined` (`NULL_UNDEFINED`): o tradutor supõe que o driver não guarda `undefined` (opção `ignoreUndefined`; o tipo BSON `undefined` é obsoleto). Um campo guardado como BSON `undefined` ou `null` no lugar de `undefined` seria presente para `$exists`. Elemento `undefined` de array o driver escreve como `null`, que é o que `NULL_UNDEFINED_ELEMENT` pede (conferido no MongoDB 8).
-- Operando `undefined` (`NULL_UNDEFINED_OPERAND`): em caminho de um segmento, `eq undefined` é `{ p: { $exists: false } }`, `ne` é o `$nor` dele, e `in`/`nin` com `undefined` na lista juntam `$exists: false` ao `$in` do resto. Em caminho com mais de um segmento falha (`NULL_UNDEFINED_OPERAND`, categoria `translation`): o modelo casa quando o campo falta em pelo menos um elemento, e o `$exists: false` do MongoDB pede que falte em todos.
-- `eq`: `{ p: { $eq: v } }`; `eq null`: `{ p: null }` (casa `null` e campo ausente); `ne`: `$ne`; `in`, `nin`: `$in`, `$nin`; `gt`, `gte`, `lt`, `lte`: os operadores homônimos; `exists`: `$exists`.
-- `like`: expressão regular `\A...\z` com a opção `s`; `%` vira `.*`, `_` vira `.`, `\%`, `\_` e `\\` viram o literal (`LIKE_ESCAPE`), e o restante é escapado. Pressupõe que o PCRE2 do MongoDB roda em modo UTF, de modo que `_` e `.` casam um ponto de código e não um byte. Se a instalação do MongoDB não estiver em modo UTF, `like` com caracteres fora do ASCII pode se comportar diferente da avaliação em memória.
-- `all`: `{ p: { $all: [{ $elemMatch: { $eq: v } }, ...] } }` (só casa arrays); `size`: `$size`.
-- Lógicos: `and`, `or`, `nor` viram `$and`, `$or`, `$nor` explícitos; `not` vira `{ $nor: [x] }`; `and([])` e `nor([])` viram `{}`; `or([])` vira `{ $nor: [{}] }` (o MongoDB rejeita `$or: []`).
+- Path: segments joined by `.`. A segment of only digits fails (`PATH_NUMERIC_SEGMENT`: in MongoDB it would be an array index); an `[n]` index fails (`PATH_INDEX`: the numeric segment in MongoDB also names an object member); a segment with `.` or starting with `$` fails (`PATH_DOT_NOTATION`).
+- `elemMatch`: the document form becomes `{ p: { $elemMatch: <filter> } }`, and fails (`ELEM_MATCH`) when the filter would match a document with no fields (MongoDB skips elements that are not documents); the value form becomes `{ p: { $elemMatch: { $gte: ..., $lt: ... } } }` with `eq`, ranges, `in` without `null` and `like`, each operator once; the rest fails (D37).
+- `regex` (`REGEX_DIALECT`, `REGEX_PROVIDER_PASSTHROUGH`): `{ p: { $regex: { $regularExpression: { pattern, options } } } }`, with the pattern untranslated (MongoDB's PCRE2 dialect) and the flags `i`, `m`, `s` as options; `d` and `g` are ignored (`REGEX_FLAGS`); `y` (anchors the match to the start of the string, no option in MongoDB), `u`, `v` and NUL in the pattern fail with `REGEX_UNSUPPORTED_FAIL`.
+- `undefined` (`NULL_UNDEFINED`): the translator assumes the driver does not store `undefined` (option `ignoreUndefined`; the BSON type `undefined` is deprecated). A field stored as BSON `undefined`, or `null` in place of `undefined`, would be present for `$exists`. An `undefined` array element is written by the driver as `null`, which is what `NULL_UNDEFINED_ELEMENT` asks for (checked on MongoDB 8).
+- `undefined` operand (`NULL_UNDEFINED_OPERAND`): on a single-segment path, `eq undefined` is `{ p: { $exists: false } }`, `ne` is its `$nor`, and `in`/`nin` with `undefined` in the list join `$exists: false` to the `$in` of the rest. On a path with more than one segment it fails (`NULL_UNDEFINED_OPERAND`, category `translation`): the model matches when the field is missing in at least one element, and MongoDB's `$exists: false` asks that it be missing in all.
+- `eq`: `{ p: { $eq: v } }`; `eq null`: `{ p: null }` (matches `null` and a missing field); `ne`: `$ne`; `in`, `nin`: `$in`, `$nin`; `gt`, `gte`, `lt`, `lte`: the operators of the same name; `exists`: `$exists`.
+- `like`: regular expression `\A...\z` with the `s` option; `%` becomes `.*`, `_` becomes `.`, `\%`, `\_` and `\\` become the literal (`LIKE_ESCAPE`), and the rest is escaped. It assumes MongoDB's PCRE2 runs in UTF mode, so `_` and `.` match one code point and not one byte. If the MongoDB installation is not in UTF mode, `like` with characters outside ASCII may behave differently from the in-memory evaluation.
+- `all`: `{ p: { $all: [{ $elemMatch: { $eq: v } }, ...] } }` (only matches arrays); `size`: `$size`.
+- Logical: `and`, `or`, `nor` become explicit `$and`, `$or`, `$nor`; `not` becomes `{ $nor: [x] }`; `and([])` and `nor([])` become `{}`; `or([])` becomes `{ $nor: [{}] }` (MongoDB rejects `$or: []`).
 
-- `all` e `size` em caminho de mais de um segmento falham (`PATH_ARRAYS`): `$all` casaria valores de candidatos diferentes ao atravessar arrays, e `$size` em caminho com pontos não foi verificado (D25).
+- `all` and `size` on a path with more than one segment fail (`PATH_ARRAYS`): `$all` would match values from different candidates when crossing arrays, and `$size` on a dotted path has not been verified (D25).
 
-## Operandos
+## Operands
 
-- Direto: string, booleano e `null`. Número inteiro de 32 bits: `$numberInt`; qualquer outro número: `$numberDouble` (inclusive `Infinity`, `-Infinity`, `NaN` e `-0.0`). Arrays e objetos, recursivamente.
-- `Date`: `{ "$date": { "$numberLong": "<ms desde a época>" } }`. `Date` inválida falha (`NO_COERCION`).
-- `bigint`: `{ "$numberLong": "<decimal>" }` se couber em inteiro de 64 bits com sinal; fora disso falha (`NO_COERCION`).
-- Etiquetas ECSON desconhecidas (como `UnknownTag`, enquanto o UnQuery não usa o `@ecson/bson`): `$oid` com 24 caracteres hexadecimais vira `{ "$oid": "<minúsculas>" }` e `$numberDecimal` com valor string vira `{ "$numberDecimal": valor }`. Qualquer outra etiqueta, ou valor malformado, falha (`NO_COERCION`).
-- Sem mapeamento de armazenamento, e portanto falham com `NO_COERCION`: tipos Temporal (nativos ou `OpaqueTemporal`), `Set`, `Map`, bytes, `RegExp` e símbolos (e `undefined` fora dos casos acima).
-- Objeto com mais de uma chave, em qualquer nível, falha (`OPS_CORE`, S15). Chave de objeto começando com `$` ou contendo `.` falha (`OPS_CORE`).
+- Direct: string, boolean and `null`. 32-bit integer number: `$numberInt`; any other number: `$numberDouble` (including `Infinity`, `-Infinity`, `NaN` and `-0.0`). Arrays and objects, recursively.
+- `Date`: `{ "$date": { "$numberLong": "<ms since the epoch>" } }`. An invalid `Date` fails (`NO_COERCION`).
+- `bigint`: `{ "$numberLong": "<decimal>" }` if it fits in a signed 64-bit integer; otherwise it fails (`NO_COERCION`).
+- Unknown ECSON tags (as `UnknownTag`, while UnQuery does not use `@ecson/bson`): `$oid` with 24 hexadecimal characters becomes `{ "$oid": "<lowercase>" }` and `$numberDecimal` with a string value becomes `{ "$numberDecimal": value }`. Any other tag, or a malformed value, fails (`NO_COERCION`).
+- No storage mapping, and therefore they fail with `NO_COERCION`: Temporal types (native or `OpaqueTemporal`), `Set`, `Map`, bytes, `RegExp` and symbols (and `undefined` outside the cases above).
+- An object with more than one key, at any level, fails (`OPS_CORE`, S15). An object key starting with `$` or containing `.` fails (`OPS_CORE`).
 
-## Limites conhecidos
+## Known limits
 
-- **S14 (tipos numéricos).** O MongoDB compara int32, int64, double e Decimal128 como uma só família, então `5` casa `5.0` e `NumberLong(5)`. O tradutor emite comparações nativas e supõe que cada campo guarda um só tipo numérico ECSON; um campo que mistura número e `$bigint` ou `$numberDecimal` pode casar entre tipos.
-- **S15 (ordem das chaves).** O MongoDB compara documentos pela ordem das chaves, e o modelo pela igualdade de conjuntos de chaves. Por isso um operando de objeto com mais de uma chave falha em vez de dar um resultado diferente do da avaliação em memória.
+- **S14 (numeric types).** MongoDB compares int32, int64, double and Decimal128 as a single family, so `5` matches `5.0` and `NumberLong(5)`. The translator emits native comparisons and assumes each field stores a single ECSON numeric type; a field that mixes number and `$bigint` or `$numberDecimal` may match across types.
+- **S15 (key order).** MongoDB compares documents by key order, and the model by equality of key sets. For this reason an object operand with more than one key fails instead of giving a result different from the in-memory evaluation.
 
-## Conformidade e testes
+## Conformance and tests
 
-Os vetores de `conformance/vectors/mongodb/translate.json` (operação `translateMongo`) rodam com `npm run test:node` e `npm run test:bun`. O teste `test/integration.test.ts` compara a saída com um MongoDB real e com o avaliador em memória; ele é pulado (`MongoDB not available (set UNQUERY_MONGODB_URL)`) a menos que `UNQUERY_MONGODB_URL` esteja definida e o driver `mongodb` possa ser importado.
+The vectors in `conformance/vectors/mongodb/translate.json` (operation `translateMongo`) run with `npm run test:node` and `npm run test:bun`. The test `test/integration.test.ts` compares the output with a real MongoDB and with the in-memory evaluator; it is skipped (`MongoDB not available (set UNQUERY_MONGODB_URL)`) unless `UNQUERY_MONGODB_URL` is set and the `mongodb` driver can be imported.

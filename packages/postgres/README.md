@@ -1,17 +1,17 @@
 # @unquery/postgres
 
-Tradutor do UnQuery para PostgreSQL: recebe o modelo de filtro do `@unquery/core` e devolve um fragmento SQL parametrizado `{ text, params }` para usar depois de `WHERE`. Analogia: o `@unquery/core` entrega a ata da reunião; este pacote a reescreve como uma pergunta ao banco com lacunas numeradas (`$1`, `$2`, ...) e uma lista separada com o que preenche cada lacuna. Nenhum dado do cliente entra no texto da pergunta, e o pacote nunca abre conexão com o banco; quem executa é o driver.
+UnQuery translator for PostgreSQL: takes the filter model from `@unquery/core` and returns a parameterized SQL fragment `{ text, params }` to use after `WHERE`. Analogy: `@unquery/core` hands over the minutes of a meeting; this package rewrites them as a question to the database with numbered blanks (`$1`, `$2`, ...) and a separate list with what fills each blank. No client data enters the text of the question, and the package never opens a connection to the database; the driver does that.
 
-## Instalação
+## Installation
 
 ```sh
 npm install @unquery/core @unquery/postgres
-# ou: bun add @unquery/core @unquery/postgres
+# or: bun add @unquery/core @unquery/postgres
 ```
 
-Somente ESM, requer Node 24 ou superior (também roda em Bun). O `@ecson/core` vem junto como dependência. Nenhum driver é dependência deste pacote: use `pg`, `postgres.js`, PGlite ou o que preferir, desde que aceite `$n`.
+ESM only, requires Node 24 or later (also runs on Bun). `@ecson/core` comes along as a dependency. No driver is a dependency of this package: use `pg`, `postgres.js`, PGlite or whatever you prefer, as long as it accepts `$n`.
 
-## Uso
+## Usage
 
 ```ts
 import { parseJsonFilter } from "@unquery/core";
@@ -34,54 +34,54 @@ await client.connect();
 const { rows } = await client.query(`SELECT * FROM orders WHERE ${text}`, params);
 ```
 
-O `text` é só a expressão booleana, sem a palavra `WHERE`, para você combiná-la com outras condições. Para juntar com parâmetros seus, use `firstParam` (veja abaixo).
+`text` is only the boolean expression, without the word `WHERE`, so you can combine it with other conditions. To combine it with your own parameters, use `firstParam` (see below).
 
-## Convenção de armazenamento
+## Storage convention
 
-- **Documento**: por padrão, o documento inteiro é a árvore ECSON guardada numa coluna `jsonb` (padrão `"doc"`). Um caminho como `address.city` vira uma navegação nessa árvore, com as regras de arrays do UnQuery (cada nível pode ser um objeto ou um array de objetos).
-- **Valores tipados** (data, `bigint`, decimal, Temporal) não têm forma única dentro do `jsonb`; um operando assim num caminho JSONB falha com `NO_COERCION`. Para consultá-los, mapeie o campo para uma coluna tipada do PostgreSQL (opção `fields`).
-- **Valores JSON simples** (string, número, booleano, `null`, arrays e objetos) funcionam direto no `jsonb`. O operando é enviado como a árvore ECSON em texto JSON (`$n::jsonb`), então `1.0` e `1` são iguais e a ordem das chaves de um objeto não importa (D12).
-- **`-0`, `NaN`, `Infinity` e `-Infinity`** ficam na árvore ECSON como `{"$number": "-0"}` e afins. O tradutor os reconhece e compara como o avaliador, no topo, aninhados e por elemento em arrays: `eq 0` casa `0` e `-0`; `gt 5` casa `Infinity`; `lt 5` casa `-Infinity`; `NaN` só é igual a `NaN` e nunca entra numa faixa. Esses números também valem como operando. Um operando composto com zero dentro (por exemplo `[1, 0]`) é comparado posição por posição até o zero, para aceitar as duas formas guardadas.
-- Um `NULL` do SQL na coluna de documento é um documento sem nenhum campo: tudo que olha para dentro dele dá "ausente".
+- **Document**: by default, the whole document is the ECSON tree stored in a `jsonb` column (default `"doc"`). A path such as `address.city` becomes a navigation in that tree, with the UnQuery array rules (each level may be an object or an array of objects).
+- **Typed values** (date, `bigint`, decimal, Temporal) have no single form inside `jsonb`; such an operand on a JSONB path fails with `NO_COERCION`. To query them, map the field to a typed PostgreSQL column (option `fields`).
+- **Plain JSON values** (string, number, boolean, `null`, arrays and objects) work directly in `jsonb`. The operand is sent as the ECSON tree in JSON text (`$n::jsonb`), so `1.0` and `1` are equal and the key order of an object does not matter (D12).
+- **`-0`, `NaN`, `Infinity` and `-Infinity`** stay in the ECSON tree as `{"$number": "-0"}` and the like. The translator recognizes them and compares them like the evaluator, at the top level, nested and per element in arrays: `eq 0` matches `0` and `-0`; `gt 5` matches `Infinity`; `lt 5` matches `-Infinity`; `NaN` is only equal to `NaN` and never falls in a range. These numbers are also valid as operands. A composite operand with a zero inside (for example `[1, 0]`) is compared position by position up to the zero, to accept both stored forms.
+- An SQL `NULL` in the document column is a document with no fields: everything that looks inside it gives "absent".
 
-## Opções
+## Options
 
-`toPostgresWhere(filter, options?)`, com `options: PostgresOptions`:
+`toPostgresWhere(filter, options?)`, with `options: PostgresOptions`:
 
-- `documentColumn?: string | null`: coluna `jsonb` que guarda o documento. Padrão `"doc"`. Com `null`, o documento é desligado e todo campo precisa estar no mapa `fields`; campo sem mapa falha com `SEC_QUOTE_FIELDS`.
-- `tableAlias?: string`: qualifica as colunas como `"alias"."coluna"`. Use quando a consulta dá apelido à tabela.
-- `firstParam?: number`: número do primeiro placeholder (inteiro positivo, padrão `1`). Com `firstParam: 3`, o fragmento usa `$3`, `$4`, ..., e você pode ter seus próprios `$1` e `$2` na consulta. Valor inválido lança `TypeError`.
-- `fields?: Record<string, FieldMapping>`: mapa de campos para colunas. A chave é o caminho em notação de ponto (lida com `parsePath`, então `"a.b"` ou `"\"a.b\""` funcionam como no filtro). O prefixo mapeado mais longo vence.
+- `documentColumn?: string | null`: `jsonb` column that holds the document. Default `"doc"`. With `null`, the document is turned off and every field must be in the `fields` map; a field without a mapping fails with `SEC_QUOTE_FIELDS`.
+- `tableAlias?: string`: qualifies the columns as `"alias"."column"`. Use it when the query gives the table an alias.
+- `firstParam?: number`: number of the first placeholder (positive integer, default `1`). With `firstParam: 3`, the fragment uses `$3`, `$4`, ..., and you can have your own `$1` and `$2` in the query. An invalid value throws `TypeError`.
+- `fields?: Record<string, FieldMapping>`: map from fields to columns. The key is the path in dot notation (read with `parsePath`, so `"a.b"` or `"\"a.b\""` work as in the filter). The longest mapped prefix wins.
 
-`FieldMapping` é `{ column: string; type: ColumnType; array?: boolean }`. `ColumnType` é um de:
+`FieldMapping` is `{ column: string; type: ColumnType; array?: boolean }`. `ColumnType` is one of:
 
 - `string`, `number`, `bigint`, `decimal`, `boolean`
-- `date` (o `Date` do JavaScript), `instant`, `plaindate`, `plaindatetime`, `plaintime` (Temporal)
-- `json`: coluna `jsonb` com um subdocumento; o resto do caminho depois do campo mapeado é navegado como caminho JSONB.
+- `date` (the JavaScript `Date`), `instant`, `plaindate`, `plaindatetime`, `plaintime` (Temporal)
+- `json`: `jsonb` column with a subdocument; the rest of the path after the mapped field is navigated as a JSONB path.
 
-`array: true` marca uma coluna de array do PostgreSQL (`text[]`, `double precision[]`, ...) e não vale para `json`.
+`array: true` marks a PostgreSQL array column (`text[]`, `double precision[]`, ...) and does not apply to `json`.
 
-Identificadores (colunas, apelido, coluna de documento) são sempre citados com `"` e qualquer `"` interno é dobrado. Identificador vazio, com NUL ou com substituto UTF-16 isolado falha com `SEC_QUOTE_FIELDS`. Chaves de caminho JSONB nunca aparecem no texto SQL: vão como parâmetros.
+Identifiers (columns, alias, document column) are always quoted with `"` and any inner `"` is doubled. An empty identifier, or one with NUL or a lone UTF-16 surrogate, fails with `SEC_QUOTE_FIELDS`. JSONB path keys never appear in the SQL text: they go as parameters.
 
-## Contrato da saída
+## Output contract
 
 `{ text: string; params: unknown[] }`:
 
-- `text` usa placeholders `$n` e nenhum valor do filtro (nem operando, nem padrão do `like`, nem chave de caminho JSONB).
-- `params` traz valores em formas JSON nativas: strings, números e booleanos; operandos de `jsonb` como texto JSON; tipos com cast como texto canônico (data em ISO 8601, `bigint` em decimal).
-- Todo parâmetro registrado aparece no texto, então o PostgreSQL nunca vê parâmetro sem uso.
+- `text` uses `$n` placeholders and no value from the filter (no operand, no `like` pattern, no JSONB path key).
+- `params` carries values in native JSON forms: strings, numbers and booleans; `jsonb` operands as JSON text; cast types as canonical text (date in ISO 8601, `bigint` in decimal).
+- Every registered parameter appears in the text, so PostgreSQL never sees an unused parameter.
 
-## Lógica de dois valores
+## Two-valued logic
 
-Toda expressão gerada é `TRUE` ou `FALSE`, nunca `NULL`. Colunas usam `COALESCE(..., false)` ou `IS NULL`; caminhos JSONB usam `EXISTS`. Por isso `NOT (x)` (para `ne`, `nin`, `not`, `nor`) é sempre o complemento exato, sem as armadilhas do `NULL` do SQL (onde `NOT NULL` continua `NULL` e a linha some dos dois lados). Constantes saem como `TRUE` e `FALSE` (por exemplo, `exists true` numa coluna escalar, tipo de operando que não combina com a coluna, `in []`).
+Every generated expression is `TRUE` or `FALSE`, never `NULL`. Columns use `COALESCE(..., false)` or `IS NULL`; JSONB paths use `EXISTS`. For this reason `NOT (x)` (for `ne`, `nin`, `not`, `nor`) is always the exact complement, without the SQL `NULL` traps (where `NOT NULL` is still `NULL` and the row disappears from both sides). Constants come out as `TRUE` and `FALSE` (for example, `exists true` on a scalar column, an operand type that does not match the column, `in []`).
 
-## Colação
+## Collation
 
-Comparações de string em colunas e em strings do `jsonb` usam `COLLATE "C"` (S05): ordem por pontos de código Unicode (em UTF-8, a ordem dos bytes), igual à do avaliador do núcleo, qualquer que seja a colação padrão do banco. `like` casa só `%` e `_` (sem caractere de escape: `ESCAPE ''`) e diferencia maiúsculas.
+String comparisons on columns and on `jsonb` strings use `COLLATE "C"` (S05): order by Unicode code points (in UTF-8, the byte order), the same as the core evaluator, whatever the database default collation. `like` matches only `%` and `_` (no escape character: `ESCAPE ''`) and is case-sensitive.
 
 ## Casts
 
-Cada operando é enviado com um cast explícito pelo tipo da coluna:
+Each operand is sent with an explicit cast by the column type:
 
 - `string`: `::text`
 - `number`, `bigint`, `decimal`: `::numeric`
@@ -91,45 +91,45 @@ Cada operando é enviado com um cast explícito pelo tipo da coluna:
 - `plaindatetime`: `::timestamp`
 - `plaintime`: `::time`
 
-Operando de tipo diferente do da coluna (inclusive array, objeto e etiqueta ECSON que não é a esperada) vira `FALSE`, sem conversão (`NO_COERCION`, seção 1.3 da spec). Falham com `NO_COERCION`: string com U+0000 ou substituto isolado, `Date` inválida ou fora dos anos 0000 a 9999, Temporal com fração menor que microssegundo, `$numberDecimal` malformado.
+An operand whose type differs from the column's (including array, object and an ECSON tag that is not the expected one) becomes `FALSE`, without conversion (`NO_COERCION`, spec section 1.3). These fail with `NO_COERCION`: a string with U+0000 or a lone surrogate, an invalid `Date` or one outside the years 0000 to 9999, a Temporal with a fraction smaller than a microsecond, a malformed `$numberDecimal`.
 
-Em colunas `number`, os operandos `NaN`, `Infinity` e `-Infinity` vão como texto com `::numeric`. Faixas (`gt`, `gte`, `lt`, `lte`) em coluna `number`, e por elemento em `number[]`, excluem um `NaN` guardado com `x <> 'NaN'::numeric`: o PostgreSQL ordena `NaN` acima de todo número, e o avaliador nunca o põe numa faixa (D12).
+On `number` columns, the operands `NaN`, `Infinity` and `-Infinity` go as text with `::numeric`. Ranges (`gt`, `gte`, `lt`, `lte`) on a `number` column, and per element in `number[]`, exclude a stored `NaN` with `x <> 'NaN'::numeric`: PostgreSQL orders `NaN` above every number, and the evaluator never puts it in a range (D12).
 
-## Operadores suportados
+## Supported operators
 
-`supportedOperators`: o núcleo (`eq`, `ne`, `in`, `nin`, `gt`, `gte`, `lt`, `lte`, `exists`, `like`) mais `all`, `size`, `elemMatch` e `regex`; e os nós lógicos `and`, `or`, `nor`, `not`. Os operadores geoespaciais falham com `OPS_UNSUPPORTED_FAIL`. Decimais (`$numberDecimal` em coluna `decimal`) se comparam por valor em igualdade e faixas (`EQUALITY_DECIMAL`).
+`supportedOperators`: the core (`eq`, `ne`, `in`, `nin`, `gt`, `gte`, `lt`, `lte`, `exists`, `like`) plus `all`, `size`, `elemMatch` and `regex`; and the logical nodes `and`, `or`, `nor`, `not`. The geospatial operators fail with `OPS_UNSUPPORTED_FAIL`. Decimals (`$numberDecimal` in a `decimal` column) are compared by value in equality and ranges (`EQUALITY_DECIMAL`).
 
-Arrays: em colunas `array: true`, `eq`, faixas, `like` e `regex` casam por elemento (`unnest`), e `eq` com operando array também compara o array inteiro; em caminhos JSONB valem os candidatos e a comparação por elemento do UnQuery (D10, D11).
+Arrays: in `array: true` columns, `eq`, ranges, `like` and `regex` match per element (`unnest`), and `eq` with an array operand also compares the whole array; on JSONB paths, the UnQuery candidates and per-element comparison apply (D10, D11).
 
-Índice (`PATH_INDEX`, D36): `items[0].price` navega no `jsonb` com `-> $n::int` só quando o valor é array, e um array depois do índice não é desembrulhado; numa coluna array, `tags[0]` é `("tags")[$n::int]` (posição `n + 1`; além do fim, ausente, e `exists` confere `cardinality`).
+Index (`PATH_INDEX`, D36): `items[0].price` navigates the `jsonb` with `-> $n::int` only when the value is an array, and an array after the index is not unwrapped; on an array column, `tags[0]` is `("tags")[$n::int]` (position `n + 1`; past the end, absent, and `exists` checks `cardinality`).
 
-`elemMatch` (D37): `EXISTS (SELECT 1 FROM jsonb_array_elements(...) AS m1(v) WHERE ...)` com o filtro interno traduzido sobre o elemento; em coluna array, `unnest`.
+`elemMatch` (D37): `EXISTS (SELECT 1 FROM jsonb_array_elements(...) AS m1(v) WHERE ...)` with the inner filter translated over the element; on an array column, `unnest`.
 
-`like` (`LIKE_ESCAPE`): o padrão vai como parâmetro com `ESCAPE E'\\'`; `\%`, `\_` e `\\` são literais, como no modelo.
+`like` (`LIKE_ESCAPE`): the pattern goes as a parameter with `ESCAPE E'\\'`; `\%`, `\_` and `\\` are literals, as in the model.
 
-`regex` (`REGEX_DIALECT`, D39): `~` (ou `~*` com a flag `i`) com o padrão como parâmetro, sem tradução: vale o dialeto POSIX do PostgreSQL. As flags `d` e `g` são ignoradas (`REGEX_FLAGS`); `y` (prende o casamento ao início da string), `m`, `s`, `u` e `v` falham com `REGEX_UNSUPPORTED_FAIL`. Em coluna que não é `string`, `FALSE`.
+`regex` (`REGEX_DIALECT`, D39): `~` (or `~*` with the `i` flag) with the pattern as a parameter, without translation: the PostgreSQL POSIX dialect applies. The `d` and `g` flags are ignored (`REGEX_FLAGS`); `y` (anchors the match to the start of the string), `m`, `s`, `u` and `v` fail with `REGEX_UNSUPPORTED_FAIL`. On a column that is not `string`, `FALSE`.
 
-`eq undefined` (`NULL_UNDEFINED_OPERAND`): em `jsonb`, casa quando não há valor no caminho ou quando falta o campo em pelo menos um elemento (como `eq null`, sem os valores `null`); em coluna é `FALSE` (coluna sempre existe); em índice de coluna array, é a posição além do fim.
+`eq undefined` (`NULL_UNDEFINED_OPERAND`): on `jsonb`, matches when there is no value at the path or when the field is missing in at least one element (like `eq null`, without the `null` values); on a column it is `FALSE` (a column always exists); on an array column index, it is the position past the end.
 
-`undefined` (`NULL_UNDEFINED`, `NULL_UNDEFINED_ELEMENT`): um membro guardado como `{"$undefined": true}` (forma ECSON) é lido como ausente, inclusive na igualdade de objetos; um elemento de array guardado assim é lido como `null` (por índice, em `@elemMatch`, em `@all` e na igualdade de arrays). Por isso, operandos com objeto, ou com `null` dentro de array, são comparados membro a membro em vez de com um único `=` do `jsonb`.
+`undefined` (`NULL_UNDEFINED`, `NULL_UNDEFINED_ELEMENT`): a member stored as `{"$undefined": true}` (ECSON form) is read as absent, including in object equality; an array element stored this way is read as `null` (by index, in `@elemMatch`, in `@all` and in array equality). For this reason, operands with an object, or with `null` inside an array, are compared member by member instead of with a single `jsonb` `=`.
 
-## Exportações
+## Exports
 
-- `toPostgresWhere(filter, options?): PostgresQuery`: traduz o filtro; falha com `UnQueryError` (`OPS_UNSUPPORTED_FAIL`, `NO_COERCION`, `SEC_QUOTE_FIELDS`).
-- `supportedOperators`: o conjunto acima.
-- `quoteIdentifier(name): string`: o citador de identificadores usado internamente, exportado para quem monta SQL à mão.
-- `conformance`: declaração `{ spec: "unquery", version: "0.1.0", translator: "postgres", level: "Core", sets: ["Array", "Regex"], operators }` (D23): cumpre o nível Core e os conjuntos Array e Regex.
-- Tipos `ColumnType`, `FieldMapping`, `PostgresOptions` e `PostgresQuery`.
+- `toPostgresWhere(filter, options?): PostgresQuery`: translates the filter; fails with `UnQueryError` (`OPS_UNSUPPORTED_FAIL`, `NO_COERCION`, `SEC_QUOTE_FIELDS`).
+- `supportedOperators`: the set above.
+- `quoteIdentifier(name): string`: the identifier quoter used internally, exported for those who build SQL by hand.
+- `conformance`: declaration `{ spec: "unquery", version: "0.1.0", translator: "postgres", level: "Core", sets: ["Array", "Regex"], operators }` (D23): meets the Core level and the Array and Regex sets.
+- Types `ColumnType`, `FieldMapping`, `PostgresOptions` and `PostgresQuery`.
 
-## Limites conhecidos (D26)
+## Known limits (D26)
 
-- **S25 (decimais).** A spec não define a igualdade de `$numberDecimal`. O tradutor usa o `numeric` do PostgreSQL (`1.0 = 1.00`), enquanto o avaliador do núcleo compara o texto bruto; os dois podem discordar numa coluna `decimal`.
-- **`NULL` do SQL na coluna de documento ou de `json`** equivale a campo ausente.
-- Colunas `decimal` ordenadas por `gt` e semelhantes são rejeitadas (S25); em `in` com muitos valores sobre caminho JSONB, a subconsulta de candidatos se repete por valor (correto, mas verboso).
+- **S25 (decimals).** The spec does not define the equality of `$numberDecimal`. The translator uses PostgreSQL `numeric` (`1.0 = 1.00`), while the core evaluator compares the raw text; the two may disagree on a `decimal` column.
+- **SQL `NULL` in the document or `json` column** is equivalent to an absent field.
+- `decimal` columns ordered with `gt` and the like are rejected (S25); in `in` with many values on a JSONB path, the candidates subquery is repeated per value (correct, but verbose).
 
-## Como os testes verificam a execução real
+## How the tests verify real execution
 
-- `test/translate.test.ts`: formas exatas de `text` e `params` por caso.
-- `test/pglite.test.ts`: executa o SQL num PostgreSQL de verdade, o PGlite (PostgreSQL em WebAssembly, dependência de desenvolvimento, D02), e compara cada linha com o avaliador do núcleo (o oráculo, D13): os vetores `core/evaluate` (um documento por caso), um produto cartesiano de filtros por documentos (milhares de comparações) e colunas mapeadas de todos os tipos, com `NULL`s e arrays. Além de concordar com o avaliador, o resultado precisa ser sempre booleano, nunca `NULL`.
-- `test/integration.test.ts` (opcional): repete as mesmas verificações num servidor PostgreSQL real. Roda só com `UNQUERY_POSTGRES_URL` definida e o driver `pg` instalado; do contrário aparece como um teste pulado ("PostgreSQL not available (set UNQUERY_POSTGRES_URL)"). Usa tabelas temporárias.
-- Vetores de conformidade em `conformance/vectors/postgres/translate.json` (operação `translatePostgres`, formato em `conformance/README.md`).
+- `test/translate.test.ts`: exact shapes of `text` and `params` per case.
+- `test/pglite.test.ts`: runs the SQL on a real PostgreSQL, PGlite (PostgreSQL in WebAssembly, a development dependency, D02), and compares each row with the core evaluator (the oracle, D13): the `core/evaluate` vectors (one document per case), a Cartesian product of filters by documents (thousands of comparisons) and mapped columns of all types, with `NULL`s and arrays. Besides agreeing with the evaluator, the result must always be boolean, never `NULL`.
+- `test/integration.test.ts` (optional): repeats the same checks on a real PostgreSQL server. It runs only with `UNQUERY_POSTGRES_URL` set and the `pg` driver installed; otherwise it shows up as a skipped test ("PostgreSQL not available (set UNQUERY_POSTGRES_URL)"). It uses temporary tables.
+- Conformance vectors in `conformance/vectors/postgres/translate.json` (operation `translatePostgres`, format in `conformance/README.md`).

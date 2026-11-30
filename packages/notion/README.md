@@ -1,25 +1,25 @@
 # @unquery/notion
 
-Tradutor do UnQuery para o Notion: recebe o modelo de filtro do `@unquery/core` e devolve o objeto `filter` da consulta de uma data source do Notion. Analogia: o `@unquery/core` entrega a ata da reunião; este pacote a reescreve no formulário de busca do Notion, que só tem campos prontos (igual a, contém, antes de, está vazio) e aceita no máximo dois andares de "e" e "ou". O que não cabe no formulário é recusado em vez de aproximado. O pacote nunca chama a API do Notion; quem envia a consulta é o seu código.
+UnQuery translator for Notion: it takes the filter model from `@unquery/core` and returns the `filter` object for a Notion data source query. Analogy: `@unquery/core` hands over the meeting minutes; this package rewrites them into Notion's search form, which only has ready-made fields (equals, contains, before, is empty) and accepts at most two levels of "and" and "or". What does not fit the form is refused instead of approximated. The package never calls the Notion API; your own code sends the query.
 
-## Instalação
+## Installation
 
 ```sh
 npm install @unquery/core @unquery/notion
-# ou: bun add @unquery/core @unquery/notion
+# or: bun add @unquery/core @unquery/notion
 ```
 
-Somente ESM, requer Node 24 ou superior (também roda em Bun). Nenhuma biblioteca do Notion é dependência deste pacote.
+ESM only, requires Node 24 or later (it also runs on Bun). No Notion library is a dependency of this package.
 
-## Uso
+## Usage
 
-A versão da API é `2026-03-11` (exportada como `NOTION_VERSION`) e a consulta é `POST /v1/data_sources/{id}/query`. O tradutor precisa saber o tipo de cada propriedade, e quem sabe isso é a própria data source: o provider lê o mapa em `GET /v1/data_sources/{id}` (campo `properties`, de nome para tipo) e o repassa em `options.properties`.
+The API version is `2026-03-11` (exported as `NOTION_VERSION`) and the query is `POST /v1/data_sources/{id}/query`. The translator needs to know the type of each property, and the data source itself knows this: the provider reads the map from `GET /v1/data_sources/{id}` (field `properties`, from name to type) and passes it along in `options.properties`.
 
 ```ts
 import { parseJsonFilter } from "@unquery/core";
 import { NOTION_VERSION, toNotionFilter } from "@unquery/notion";
 
-// Mapa nome -> tipo, a partir do retorno de GET /v1/data_sources/{id}.
+// Name -> type map, from the response of GET /v1/data_sources/{id}.
 const source = await fetch(`https://api.notion.com/v1/data_sources/${id}`, { headers }).then((r) => r.json());
 const properties = Object.fromEntries(Object.entries(source.properties).map(([name, p]: [string, any]) => [name, p.type]));
 
@@ -39,92 +39,92 @@ await fetch(`https://api.notion.com/v1/data_sources/${id}/query`, {
 });
 ```
 
-Quando o filtro casa com todas as páginas, o resultado é `undefined` e a consulta deve ir sem a chave `filter`.
+When the filter matches all pages, the result is `undefined` and the query must be sent without the `filter` key.
 
-## Tipos de propriedade suportados
+## Supported property types
 
-`title`, `rich_text`, `number`, `checkbox`, `select`, `multi_select`, `status`, `date`, `url`, `email`, `phone_number`, `created_time` e `last_edited_time`. Qualquer outro tipo (`relation`, `formula`, `people`, `files` etc.) falha com `OPS_UNSUPPORTED_FAIL` quando o filtro o usa; propriedades de tipos não suportados no mapa não atrapalham filtros que não as citam. Propriedade fora do mapa também falha com `OPS_UNSUPPORTED_FAIL`, mesmo numa condição que viraria constante.
+`title`, `rich_text`, `number`, `checkbox`, `select`, `multi_select`, `status`, `date`, `url`, `email`, `phone_number`, `created_time` and `last_edited_time`. Any other type (`relation`, `formula`, `people`, `files` etc.) fails with `OPS_UNSUPPORTED_FAIL` when the filter uses it; properties of unsupported types in the map do not affect filters that do not mention them. A property missing from the map also fails with `OPS_UNSUPPORTED_FAIL`, even in a condition that would become a constant.
 
-## Convenção de documento
+## Document convention
 
-O UnQuery fala de documentos; o Notion tem páginas. O tradutor assume esta correspondência (D27):
+UnQuery talks about documents; Notion has pages. The translator assumes this correspondence (D27):
 
-- `title`, `rich_text`, `url`, `email`, `phone_number`, `select`, `status`, `number` e `date` vazios são `null`.
-- `multi_select` é um array com os nomes das opções (`[]` quando vazio, nunca `null`). Por isso `eq null` nele nunca casa e `ne null` casa com tudo.
-- `checkbox` é booleano e nunca está vazio.
-- `created_time` e `last_edited_time` são `Date` e nunca estão vazios.
-- Toda propriedade do mapa está presente: `exists true` casa com tudo e `exists false` com nada.
+- Empty `title`, `rich_text`, `url`, `email`, `phone_number`, `select`, `status`, `number` and `date` are `null`.
+- `multi_select` is an array with the option names (`[]` when empty, never `null`). So `eq null` on it never matches and `ne null` matches everything.
+- `checkbox` is a boolean and is never empty.
+- `created_time` and `last_edited_time` are `Date` and are never empty.
+- Every property in the map is present: `exists true` matches everything and `exists false` matches nothing.
 
-## Operadores por tipo de propriedade
+## Operators by property type
 
-Operandos: texto é string; `number` é número; `checkbox` é booleano; elemento de `multi_select` é string; `date` aceita só `{"$plaindate": "YYYY-MM-DD"}`; `created_time` e `last_edited_time` aceitam só `{"$date": "..."}`.
+Operands: text is a string; `number` is a number; `checkbox` is a boolean; an element of `multi_select` is a string; `date` accepts only `{"$plaindate": "YYYY-MM-DD"}`; `created_time` and `last_edited_time` accept only `{"$date": "..."}`.
 
-| Tipos | `eq` valor | `eq null` | `gt` `gte` `lt` `lte` | `in` | `all` |
+| Types | `eq` value | `eq null` | `gt` `gte` `lt` `lte` | `in` | `all` |
 | --- | --- | --- | --- | --- | --- |
-| `title`, `rich_text`, `url`, `email`, `phone_number`, `select`, `status` | `equals` | `is_empty` | falha (`OPS_UNSUPPORTED_FAIL`) com string; constante com outro tipo | `or` de `equals` | constante (nunca casa) |
-| `number` | `equals` | `is_empty` | `greater_than`, `greater_than_or_equal_to`, `less_than`, `less_than_or_equal_to` | `or` de `equals` | constante (nunca casa) |
-| `checkbox` | `equals` | nunca casa | nunca casa | `or` de `equals` | constante (nunca casa) |
-| `multi_select` | `contains` | nunca casa | falha com string; constante com outro tipo | `or` de `contains` | `and` de `contains` |
-| `date` | `equals` | `is_empty` | `after`, `on_or_after`, `before`, `on_or_before` | `or` de `equals` | constante (nunca casa) |
-| `created_time`, `last_edited_time` | `equals` | nunca casa | `after`, `on_or_after`, `before`, `on_or_before` | `or` de `equals` | constante (nunca casa) |
+| `title`, `rich_text`, `url`, `email`, `phone_number`, `select`, `status` | `equals` | `is_empty` | fails (`OPS_UNSUPPORTED_FAIL`) with a string; constant with another type | `or` of `equals` | constant (never matches) |
+| `number` | `equals` | `is_empty` | `greater_than`, `greater_than_or_equal_to`, `less_than`, `less_than_or_equal_to` | `or` of `equals` | constant (never matches) |
+| `checkbox` | `equals` | never matches | never matches | `or` of `equals` | constant (never matches) |
+| `multi_select` | `contains` | never matches | fails with a string; constant with another type | `or` of `contains` | `and` of `contains` |
+| `date` | `equals` | `is_empty` | `after`, `on_or_after`, `before`, `on_or_before` | `or` of `equals` | constant (never matches) |
+| `created_time`, `last_edited_time` | `equals` | never matches | `after`, `on_or_after`, `before`, `on_or_before` | `or` of `equals` | constant (never matches) |
 
-Nos demais operadores:
+For the other operators:
 
-- `exists` é constante (veja a convenção acima).
-- `ne` e `nin` são o complemento exato de `eq` e `in`.
-- `and`, `or`, `not` e `nor` são traduzidos para `and` e `or` do Notion; `not` e `nor` são empurrados até as folhas por De Morgan (o Notion não tem negação de grupo).
-- `like` falha com `OPS_UNSUPPORTED_FAIL` (categoria `unsupported`): a semântica de maiúsculas e minúsculas de `contains` e `starts_with` do Notion não é documentada (S16).
-- `regex`, os operadores geoespaciais, `size` e `elemMatch` também falham com `OPS_UNSUPPORTED_FAIL` (o Notion não tem regex, `REGEX_UNSUPPORTED_FAIL`, e não conta nem seleciona opções). Índice em caminho falha com `PATH_INDEX`.
-- Caminho com mais de um segmento falha com `PATH_DOT_NOTATION`; nome de propriedade com ponto vai entre aspas (`"Total.value"`), como em qualquer caminho do UnQuery.
+- `exists` is a constant (see the convention above).
+- `ne` and `nin` are the exact complement of `eq` and `in`.
+- `and`, `or`, `not` and `nor` are translated to Notion's `and` and `or`; `not` and `nor` are pushed down to the leaves by De Morgan (Notion has no group negation).
+- `like` fails with `OPS_UNSUPPORTED_FAIL` (category `unsupported`): the case sensitivity semantics of Notion's `contains` and `starts_with` is not documented (S16).
+- `regex`, the geospatial operators, `size` and `elemMatch` also fail with `OPS_UNSUPPORTED_FAIL` (Notion has no regex, `REGEX_UNSUPPORTED_FAIL`, and does not count or select options). An index in a path fails with `PATH_INDEX`.
+- A path with more than one segment fails with `PATH_DOT_NOTATION`; a property name with a dot goes in quotes (`"Total.value"`), as in any UnQuery path.
 
-## Complementos com `is_empty`
+## Complements with `is_empty`
 
-Como o Notion não é explícito sobre `does_not_equal` e `does_not_contain` em propriedades vazias (S16), o tradutor nunca nega uma condição já traduzida: ele escreve o complemento exato pela convenção de documento, somando `is_empty` quando a propriedade pode estar vazia.
+Since Notion is not explicit about `does_not_equal` and `does_not_contain` on empty properties (S16), the translator never negates an already translated condition: it writes the exact complement by the document convention, adding `is_empty` when the property can be empty.
 
-- Texto, `select`, `status` e `number`: `ne v` vira `or(does_not_equal v, is_empty)`.
-- `multi_select`: `ne v` vira `or(does_not_contain v, is_empty)`.
-- `date`: o Notion não tem `does_not_equal` em datas; `ne v` vira `or(before v, after v, is_empty)`.
-- `created_time` e `last_edited_time`: `or(before v, after v)`, sem `is_empty`.
-- `checkbox`: `equals` do valor oposto.
-- Faixas: `not gt 10` num `number` vira `or(less_than_or_equal_to 10, is_empty)`; em timestamps, só a faixa oposta.
-- `eq null` negado vira `is_not_empty` (e `ne null` casa com tudo em `checkbox` e `multi_select`).
+- Text, `select`, `status` and `number`: `ne v` becomes `or(does_not_equal v, is_empty)`.
+- `multi_select`: `ne v` becomes `or(does_not_contain v, is_empty)`.
+- `date`: Notion has no `does_not_equal` on dates; `ne v` becomes `or(before v, after v, is_empty)`.
+- `created_time` and `last_edited_time`: `or(before v, after v)`, without `is_empty`.
+- `checkbox`: `equals` of the opposite value.
+- Ranges: `not gt 10` on a `number` becomes `or(less_than_or_equal_to 10, is_empty)`; on timestamps, only the opposite range.
+- A negated `eq null` becomes `is_not_empty` (and `ne null` matches everything on `checkbox` and `multi_select`).
 
-O resultado vale com as duas leituras possíveis de `does_not_*` em propriedade vazia (casando ou não), e o teste de modelo do pacote confere isso.
+The result holds under both possible readings of `does_not_*` on an empty property (matching or not), and the package's model test checks this.
 
-## Constantes e o resultado `undefined`
+## Constants and the `undefined` result
 
-Algumas condições não dependem da página: `exists true`, `exists false`, `in []`, operando de tipo diferente do da propriedade (`NO_COERCION`: número em `title`, string em `date`), `eq null` em `checkbox`, `all` fora de `multi_select`. O tradutor as trata como `TRUE` ou `FALSE`, simplifica `and` e `or` com elas e então:
+Some conditions do not depend on the page: `exists true`, `exists false`, `in []`, an operand of a type different from the property's (`NO_COERCION`: a number on `title`, a string on `date`), `eq null` on `checkbox`, `all` outside `multi_select`. The translator treats them as `TRUE` or `FALSE`, simplifies `and` and `or` with them and then:
 
-- Resultado `TRUE`: `toNotionFilter` devolve `undefined` (casa com tudo; envie a consulta sem `filter`).
-- Resultado `FALSE`: o Notion não tem constante, então vai uma contradição na primeira propriedade do filtro: `is_empty` e `is_not_empty` juntos (em `checkbox`, `equals true` e `equals false`; em timestamps, `before` e `after` de `1970-01-01T00:00:00.000Z`). Sem nenhuma condição no filtro, vale a primeira propriedade suportada do mapa.
+- Result `TRUE`: `toNotionFilter` returns `undefined` (matches everything; send the query without `filter`).
+- Result `FALSE`: Notion has no constant, so a contradiction goes on the first property of the filter: `is_empty` and `is_not_empty` together (on `checkbox`, `equals true` and `equals false`; on timestamps, `before` and `after` of `1970-01-01T00:00:00.000Z`). With no condition in the filter, the first supported property of the map is used.
 
-Nos vetores de conformidade, `undefined` é escrito como `expect: null`.
+In the conformance vectors, `undefined` is written as `expect: null`.
 
-## Limite de dois níveis
+## Two-level limit
 
-O Notion aceita `and` e `or` aninhados em até dois níveis (composto no topo, compostos dentro, filtros de propriedade dentro). Depois de empurrar negações, simplificar constantes e achatar `and` dentro de `and` e `or` dentro de `or`, uma árvore mais funda falha com `SEC_LIMITS_FAIL` (categoria `translation`): um limite da fonte nunca é truncado. Atenção: complementos somam níveis. `ne` vira um `or`, então um `ne` dentro de `and` dentro de `or` já passa do limite.
+Notion accepts `and` and `or` nested up to two levels (a compound at the top, compounds inside, property filters inside). After pushing down negations, simplifying constants and flattening `and` inside `and` and `or` inside `or`, a deeper tree fails with `SEC_LIMITS_FAIL` (category `translation`): a source limit is never truncated. Note: complements add levels. `ne` becomes an `or`, so a `ne` inside an `and` inside an `or` already exceeds the limit.
 
-## Cuidados da semântica do Notion (S16)
+## Notion semantics caveats (S16)
 
-A documentação do Notion não confirma alguns comportamentos. O tradutor adota a leitura mais conservadora e falha quando não há como ser exato:
+Notion's documentation does not confirm some behaviors. The translator adopts the most conservative reading and fails when there is no way to be exact:
 
-- **Maiúsculas e minúsculas.** Se `equals` e `contains` de texto diferenciam maiúsculas não está documentado. O tradutor trata `equals` como exato (o avaliador do UnQuery diferencia, S05) e por isso `like` não é suportado. Confirme com a API real antes de depender disso.
-- **`does_not_*` em propriedade vazia.** Não se sabe se `does_not_equal` e `does_not_contain` incluem páginas vazias. Por isso todo complemento soma `is_empty` explicitamente (seção acima).
-- **`date` só de data.** Uma propriedade `date` é tratada como só de data: o operando é `$plaindate`, enviado como `YYYY-MM-DD`. A comparação de uma data sem hora com uma propriedade que tem hora não é especificada pelo Notion. Operando `$date` numa propriedade `date` falha com `NO_COERCION` (ambíguo, nunca aproximado), e o inverso também (`$plaindate` em `created_time`).
-- **String vazia.** O Notion ignora uma condição com string vazia e devolveria todas as linhas. Por isso `""` em texto, `select`, `status` e `multi_select` falha com `NO_COERCION`; para "vazio", use `null`.
-- **`status` exato.** Sem o cabeçalho beta, `equals` em `status` também casa o nome de um grupo de status. Para correspondência exata, envie `Notion-Beta: status-group-filters-2026-10-06` na consulta. O pacote não envia cabeçalhos; é responsabilidade do provider.
-- **Limite de itens por composto.** O esquema da API cita um limite de 100 itens por `and`/`or` (resumo não confirmado). O tradutor não o verifica.
-- **Valores sem forma no Notion.** `NaN`, `Infinity`, array, objeto, `Set`, bytes e `Date` inválida falham com `NO_COERCION`. `-0` vai como `0`.
+- **Case.** Whether text `equals` and `contains` are case sensitive is not documented. The translator treats `equals` as exact (the UnQuery evaluator is case sensitive, S05) and for that reason `like` is not supported. Confirm with the real API before relying on this.
+- **`does_not_*` on an empty property.** It is not known whether `does_not_equal` and `does_not_contain` include empty pages. For this reason every complement explicitly adds `is_empty` (section above).
+- **Date-only `date`.** A `date` property is treated as date-only: the operand is `$plaindate`, sent as `YYYY-MM-DD`. The comparison of a date without a time against a property that has a time is not specified by Notion. A `$date` operand on a `date` property fails with `NO_COERCION` (ambiguous, never approximated), and so does the inverse (`$plaindate` on `created_time`).
+- **Empty string.** Notion ignores a condition with an empty string and would return all rows. For this reason `""` on text, `select`, `status` and `multi_select` fails with `NO_COERCION`; for "empty", use `null`.
+- **Exact `status`.** Without the beta header, `equals` on `status` also matches the name of a status group. For exact matching, send `Notion-Beta: status-group-filters-2026-10-06` on the query. The package does not send headers; that is the provider's responsibility.
+- **Item limit per compound.** The API schema mentions a limit of 100 items per `and`/`or` (summary not confirmed). The translator does not check it.
+- **Values with no form in Notion.** `NaN`, `Infinity`, array, object, `Set`, bytes and an invalid `Date` fail with `NO_COERCION`. `-0` goes as `0`.
 
-## Exportações
+## Exports
 
-- `toNotionFilter(filter, options): NotionFilter | undefined`: traduz o filtro; falha com `UnQueryError`.
+- `toNotionFilter(filter, options): NotionFilter | undefined`: translates the filter; fails with `UnQueryError`.
 - `NOTION_VERSION`: `"2026-03-11"`.
-- `supportedOperators`: o núcleo (`eq`, `ne`, `in`, `nin`, `gt`, `gte`, `lt`, `lte`, `exists`) mais `all`; `like`, `regex`, `size` e os geoespaciais ficam de fora.
-- `conformance`: declaração `{ spec: "unquery", version: "0.1.0", translator: "notion", level: null, sets: [], missing: ["like", "size", "elemMatch"], operators }` (D23): sem `like` o tradutor não cumpre o nível Core (`OPS_CORE`), e o conjunto Array fica incompleto sem `size` e `elemMatch`; `missing` lista o que falta.
-- Tipos `NotionFilter`, `NotionOptions` (`{ properties: Readonly<Record<string, NotionPropertyType>> }`) e `NotionPropertyType`.
+- `supportedOperators`: the core (`eq`, `ne`, `in`, `nin`, `gt`, `gte`, `lt`, `lte`, `exists`) plus `all`; `like`, `regex`, `size` and the geospatial ones are left out.
+- `conformance`: declaration `{ spec: "unquery", version: "0.1.0", translator: "notion", level: null, sets: [], missing: ["like", "size", "elemMatch"], operators }` (D23): without `like` the translator does not meet the Core level (`OPS_CORE`), and the Array set is incomplete without `size` and `elemMatch`; `missing` lists what is lacking.
+- Types `NotionFilter`, `NotionOptions` (`{ properties: Readonly<Record<string, NotionPropertyType>> }`) and `NotionPropertyType`.
 
-## Testes
+## Tests
 
-- `test/translate.test.ts`: formas exatas por caso e um teste de modelo que compara o resultado com o avaliador do núcleo (o oráculo, D13) sob as duas leituras de `does_not_*` em propriedade vazia.
-- Vetores de conformidade em `conformance/vectors/notion/translate.json` (operação `translateNotion`, formato em `conformance/README.md`).
+- `test/translate.test.ts`: exact forms per case and a model test that compares the result with the core evaluator (the oracle, D13) under both readings of `does_not_*` on an empty property.
+- Conformance vectors in `conformance/vectors/notion/translate.json` (operation `translateNotion`, format in `conformance/README.md`).
