@@ -1,305 +1,306 @@
-# Problemas encontrados na spec
+# Problems found in the spec
 
-Ambiguidades, contradições e lacunas da spec (`spec/`, versão 0.1.0) encontradas durante a implementação de referência. A spec não foi alterada. Em cada caso, a implementação segue a interpretação mais conservadora, marcada no código com o código da regra e o código `Snn`.
+Ambiguities, contradictions and gaps in the spec (`spec/`, version 0.1.0) found during the reference implementation. The spec was not changed. In each case, the implementation follows the most conservative interpretation, marked in the code with the rule code and the `Snn` code.
 
-Formato: arquivo, regra, problema, interpretação adotada, proposta.
+Format: file, rule, problem, adopted interpretation, proposal.
 
-## S01 Arrays em caminhos
+## S01 Arrays in paths
 
-- **Arquivo e regra:** `01-query-model.md`, `PATH_ARRAYS`, `NULL_EQ`, `NULL_EXISTS`.
-- **Problema:** a regra diz quando a condição casa ("se casa pelo menos um elemento"), mas não diz: (a) se `eq` com operando array compara também o array inteiro; (b) quantos níveis de array são desembrulhados; (c) se um segmento numérico é índice; (d) como `eq null` e `exists` se comportam quando um elemento não tem o campo ou o array é vazio.
-- **Interpretação:** D10 e D11 em `docs/decisions.md`: o array inteiro também é comparado (como no MongoDB); um nível de desembrulho; segmento numérico é nome de campo; elemento sem o campo conta como ausente para `eq null`; caminho que passa por array vazio não tem candidatos, então `exists false` e `eq null` casam.
-- **Proposta:** acrescentar à seção 1.2 a definição de candidatos (D10) e a tabela de exemplos.
-- **Status:** resolvido pela spec em 2026-11-27 (`01-query-model.md`, seção 1.2: gramática com índice `[n]` e regras `PATH_INDEX`, `PATH_NUMERIC_SEGMENT`, `PATH_ARRAYS` reescrita, `PATH_ARRAY_VALUE`, `PATH_ARRAY_EMPTY`). A spec adotou a interpretação de D10 e D11 e acrescentou o índice, que é novo: `parsePath`, o parser SQL e o modelo (caminho com números, D36) o aceitam; o avaliador seleciona o elemento; o PostgreSQL traduz (`-> n` no JSONB, `"c"[n+1]` em coluna array); MongoDB e Notion falham com `PATH_INDEX`. Ver S27 e S28.
+- **File and rule:** `01-query-model.md`, `PATH_ARRAYS`, `NULL_EQ`, `NULL_EXISTS`.
+- **Problem:** the rule says when a condition matches ("if at least one element matches"), but does not say: (a) whether `eq` with an array operand also compares the whole array; (b) how many array levels are unwrapped; (c) whether a numeric segment is an index; (d) how `eq null` and `exists` behave when an element does not have the field or the array is empty.
+- **Interpretation:** D10 and D11 in `docs/decisions.md`: the whole array is also compared (as in MongoDB); one level of unwrapping; a numeric segment is a field name; an element without the field counts as absent for `eq null`; a path that goes through an empty array has no candidates, so `exists false` and `eq null` match.
+- **Proposal:** add to section 1.2 the definition of candidates (D10) and a table of examples.
+- **Status:** resolved by the spec on 2026-11-27 (`01-query-model.md`, section 1.2: grammar with index `[n]` and rules `PATH_INDEX`, `PATH_NUMERIC_SEGMENT`, `PATH_ARRAYS` rewritten, `PATH_ARRAY_VALUE`, `PATH_ARRAY_EMPTY`). The spec adopted the interpretation of D10 and D11 and added the index, which is new: `parsePath`, the SQL parser and the model (path with numbers, D36) accept it; the evaluator selects the element; PostgreSQL translates it (`-> n` in JSONB, `"c"[n+1]` in an array column); MongoDB and Notion fail with `PATH_INDEX`. See S27 and S28.
 
-## S02 Várias condições sobre o mesmo array
+## S02 Several conditions on the same array
 
-- **Arquivo e regra:** `01-query-model.md`, `PATH_ARRAYS`.
-- **Problema:** em `{ "items.price": { "@gt": 10, "@lt": 20 } }`, não está dito se as duas condições precisam casar o mesmo elemento.
-- **Interpretação:** cada condição vale para qualquer elemento, podendo ser elementos diferentes (como o MongoDB sem `$elemMatch`; decisão do coordenador).
-- **Proposta:** dizer isso na seção 1.2 e, se desejado, criar um operador de elemento numa versão futura.
-- **Status:** resolvido pela spec em 2026-11-27 (`PATH_ARRAY_CONDITIONS`: cada condição vale por si; para exigir o mesmo elemento existe `@elemMatch`, seção 1.5.2, implementado no avaliador, no MongoDB e no PostgreSQL, D37).
+- **File and rule:** `01-query-model.md`, `PATH_ARRAYS`.
+- **Problem:** in `{ "items.price": { "@gt": 10, "@lt": 20 } }`, it is not said whether two conditions must match the same element.
+- **Interpretation:** each condition holds for any element, and they may be different elements (as in MongoDB without `$elemMatch`; coordinator decision).
+- **Proposal:** say this in section 1.2 and, if desired, create an element operator in a future version.
+- **Status:** resolved by the spec on 2026-11-27 (`PATH_ARRAY_CONDITIONS`: each condition holds on its own; to require the same element there is `@elemMatch`, section 1.5.2, implemented in the evaluator, in MongoDB and in PostgreSQL, D37).
 
-## S03 Igualdade de objetos
+## S03 Object equality
 
-- **Arquivo e regra:** `01-query-model.md`, `OPS_CORE` (`eq`).
-- **Problema:** não diz se a ordem das chaves importa na igualdade de objetos.
-- **Interpretação:** não importa (decisão do coordenador).
-- **Proposta:** definir a igualdade de valores ECSON por tipo (objetos sem ordem, arrays com ordem).
-- **Status:** resolvido pela spec em 2026-11-27 (`EQUALITY_VALUES`: objetos sem ordem de chaves, arrays em ordem). Sem mudança de comportamento.
+- **File and rule:** `01-query-model.md`, `OPS_CORE` (`eq`).
+- **Problem:** it does not say whether the order of keys matters in object equality.
+- **Interpretation:** it does not matter (coordinator decision).
+- **Proposal:** define the equality of ECSON values by type (objects unordered, arrays ordered).
+- **Status:** resolved by the spec on 2026-11-27 (`EQUALITY_VALUES`: objects without key order, arrays in order). No change in behavior.
 
-## S04 Números e tipos numéricos
+## S04 Numbers and numeric types
 
-- **Arquivo e regra:** `01-query-model.md`, `NO_COERCION`.
-- **Problema:** não diz se `1` e `1.0` são iguais nem se `$bigint` e número JSON são o mesmo tipo.
-- **Interpretação:** `1` e `1.0` são o mesmo número; `$bigint` e número são tipos diferentes e nunca se igualam nem se ordenam entre si (decisão do coordenador). `NaN` é igual a `NaN` e `-0` é igual a `0` (SameValueZero).
-- **Proposta:** acrescentar à regra `NO_COERCION` a lista de tipos de comparação.
-- **Status:** resolvido pela spec em 2026-11-27 (`EQUALITY_VALUES`: números pelo valor, tipos diferentes nunca iguais). Sem mudança de comportamento.
+- **File and rule:** `01-query-model.md`, `NO_COERCION`.
+- **Problem:** it does not say whether `1` and `1.0` are equal or whether `$bigint` and a JSON number are the same type.
+- **Interpretation:** `1` and `1.0` are the same number; `$bigint` and number are different types and are never equal to each other nor ordered against each other (coordinator decision). `NaN` equals `NaN` and `-0` equals `0` (SameValueZero).
+- **Proposal:** add to `NO_COERCION` the list of comparison types.
+- **Status:** resolved by the spec on 2026-11-27 (`EQUALITY_VALUES`: numbers by value, different types never equal). No change in behavior.
 
-## S05 Ordem de strings
+## S05 String order
 
-- **Arquivo e regra:** `01-query-model.md`, `OPS_CORE` (`gt`, `gte`, `lt`, `lte`).
-- **Problema:** a ordem de strings não é definida; fontes usam collations diferentes.
-- **Interpretação:** ordem de ponto de código Unicode (igual à comparação binária UTF-8 do MongoDB e à collation `"C"` do PostgreSQL).
-- **Proposta:** fixar a ordem de ponto de código.
-- **Status:** resolvido pela spec em 2026-11-27 (`ORDER_STRINGS`: ordem de ponto de código, `"C"` no PostgreSQL, binária no MongoDB). Sem mudança de comportamento.
+- **File and rule:** `01-query-model.md`, `OPS_CORE` (`gt`, `gte`, `lt`, `lte`).
+- **Problem:** string order is not defined; sources have different collations.
+- **Interpretation:** Unicode code point order (same as binary UTF-8 comparison in MongoDB and collation `"C"` in PostgreSQL).
+- **Proposal:** fix code point order.
+- **Status:** resolved by the spec on 2026-11-27 (`ORDER_STRINGS`: code point order, `"C"` in PostgreSQL, binary in MongoDB). No change in behavior.
 
-## S06 Faixas com operandos não ordenáveis
+## S06 Ranges with non-orderable operands
 
-- **Arquivo e regra:** `01-query-model.md`, `NO_COERCION`, `NULL_RANGE`.
-- **Problema:** não diz o que fazer com `gt true`, `gt null`, `gt [1]` ou `gt { }`.
-- **Interpretação:** erro (D12). Só número, string, `bigint`, data e alguns Temporal são ordenáveis.
-- **Proposta:** listar os tipos ordenáveis.
-- **Status:** resolvido pela spec em 2026-11-27 (`ORDER_TYPES`: lista dos tipos ordenáveis; `null`, booleanos, arrays e objetos falham). O código de erro passou de `NO_COERCION` para `ORDER_TYPES` (categoria `operand`); `$numberDecimal`, `$zoneddatetime` e `$duration` passaram a ser ordenáveis (D38, S29).
+- **File and rule:** `01-query-model.md`, `NO_COERCION`, `NULL_RANGE`.
+- **Problem:** it does not say what to do with `gt true`, `gt null`, `gt [1]` or `gt { }`.
+- **Interpretation:** error (D12). Only number, string, `bigint`, date and some Temporal types are orderable.
+- **Proposal:** list the orderable types.
+- **Status:** resolved by the spec on 2026-11-27 (`ORDER_TYPES`: list of orderable types; `null`, booleans, arrays and objects fail). The error code changed from `NO_COERCION` to `ORDER_TYPES` (category `operand`); `$numberDecimal`, `$zoneddatetime` and `$duration` became orderable (D38, S29).
 
-## S07 Escape em `like`
+## S07 Escape in `like`
 
-- **Arquivo e regra:** `01-query-model.md`, `OPS_CORE` (`like`); `03-sql-syntax.md`.
-- **Problema:** não há forma de procurar `%` ou `_` literais.
-- **Interpretação:** `%` e `_` são sempre curingas (decisão do coordenador).
-- **Proposta:** definir um escape (por exemplo `\`) ou uma cláusula `ESCAPE` na gramática.
-- **Status:** resolvido pela spec em 2026-11-27 (`LIKE_ESCAPE`: `\` antes de `%`, `_` ou `\` é literal; outro caso faz o filtro falhar). O construtor valida o padrão (`LIKE_ESCAPE`, categoria `operand`); o avaliador casa por fichas; PostgreSQL usa `ESCAPE E'\\'`; MongoDB escapa o literal na regex; Notion continua sem `like` (o `contains` não tem semântica exata documentada, S16).
+- **File and rule:** `01-query-model.md`, `OPS_CORE` (`like`); `03-sql-syntax.md`.
+- **Problem:** there is no way to search for a literal `%` or `_`.
+- **Interpretation:** `%` and `_` are always wildcards (coordinator decision).
+- **Proposal:** define an escape (for example `\`) or an `ESCAPE` clause in the grammar.
+- **Status:** resolved by the spec on 2026-11-27 (`LIKE_ESCAPE`: `\` before `%`, `_` or `\` is literal; any other case makes the filter fail). The constructor validates the pattern (`LIKE_ESCAPE`, category `operand`); the evaluator matches by tokens; PostgreSQL uses `ESCAPE E'\\'`; MongoDB escapes the literal in the regex; Notion still has no `like` (`contains` has no exact documented semantics, S16).
 
-## S08 Objetos mistos em valores da query string
+## S08 Mixed objects in query string values
 
-- **Arquivo e regra:** `04-query-string.md`, `QS_VALUE_ORDER`; `02-json-syntax.md`, `JSON_OPERATOR_OBJECT`.
-- **Problema:** um valor JSON válido que é objeto misto (`{"@gt": 1, "x": 2}`) "parseia com sucesso" como JSON, mas é rejeitado pela sintaxe JSON; não está dito se cai para a cauda SQL ou para texto.
-- **Interpretação:** falha; nunca cai para texto literal (decisão do coordenador). O mesmo vale para operador desconhecido e ECSON inválido dentro de JSON válido.
-- **Proposta:** dizer que a forma (1) vale assim que o texto é JSON, e erros posteriores falham.
-- **Status:** resolvido pela spec em 2026-11-27 (`QS_VALUE_COMMITTED`: valor que parseia como JSON ou cauda SQL nunca cai para a forma seguinte). Sem mudança de comportamento; vetores citam a regra.
+- **File and rule:** `04-query-string.md`, `QS_VALUE_ORDER`; `02-json-syntax.md`, `JSON_OPERATOR_OBJECT`.
+- **Problem:** a valid JSON value that is a mixed object (`{"@gt": 1, "x": 2}`) "parses successfully" as JSON, but is rejected by the JSON syntax; it is not said whether it falls to the SQL tail or to text.
+- **Interpretation:** it fails; it never falls to literal text (coordinator decision). The same holds for an unknown operator and invalid ECSON inside valid JSON.
+- **Proposal:** say that form (1) applies as soon as the text is JSON, and later errors fail.
+- **Status:** resolved by the spec on 2026-11-27 (`QS_VALUE_COMMITTED`: a value that parses as JSON or as an SQL tail never falls to the next form). No change in behavior; vectors cite the rule.
 
-## S09 Coleções vazias
+## S09 Empty collections
 
-- **Arquivo e regra:** `02-json-syntax.md`, `JSON_FILTER`, `JSON_OPERATOR_OBJECT`; `01-query-model.md` (`@all`).
-- **Problema:** não define `@and: []`, `@or: []`, `@nor: []`, `{ "f": {} }` nem `@all: []`.
-- **Interpretação:** arrays lógicos vazios são erro (como no MongoDB); `{ "f": {} }` é `eq` com objeto vazio (forma "qualquer outro valor"); `@all: []` é erro (o MongoDB não casa nada, a leitura literal casaria todo array). O filtro `{}` casa tudo.
-- **Proposta:** definir explicitamente.
-- **Status:** resolvido pela spec em 2026-11-27 (`JSON_EMPTY_LISTS`: `@and`, `@or`, `@nor`, `@in`, `@nin` e `@all` com array vazio falham; `{}` casa tudo). Mudanças: o código de erro passou a ser `JSON_EMPTY_LISTS` (antes `JSON_FILTER` e `OPS_SETS`) e `@in: []`/`@nin: []` passaram a falhar na sintaxe JSON (e na query string). No modelo, `in []` e `nin []` continuam válidos (o modelo não é sintaxe JSON).
+- **File and rule:** `02-json-syntax.md`, `JSON_FILTER`, `JSON_OPERATOR_OBJECT`; `01-query-model.md` (`@all`).
+- **Problem:** it does not define `@and: []`, `@or: []`, `@nor: []`, `{ "f": {} }` or `@all: []`.
+- **Interpretation:** empty logical arrays are an error (as in MongoDB); `{ "f": {} }` is `eq` with an empty object (the "any other value" form); `@all: []` is an error (MongoDB matches nothing, the literal reading would match every array). The filter `{}` matches everything.
+- **Proposal:** define explicitly.
+- **Status:** resolved by the spec on 2026-11-27 (`JSON_EMPTY_LISTS`: `@and`, `@or`, `@nor`, `@in`, `@nin` and `@all` with an empty array fail; `{}` matches everything). Changes: the error code became `JSON_EMPTY_LISTS` (before, `JSON_FILTER` and `OPS_SETS`) and `@in: []`/`@nin: []` now fail in the JSON syntax (and in the query string). In the model, `in []` and `nin []` are still valid (the model is not the JSON syntax).
 
-## S10 Espaço em branco na sintaxe SQL
+## S10 Whitespace in the SQL syntax
 
-- **Arquivo e regra:** `03-sql-syntax.md`, `SQL_PARSE`, `SQL_REJECT`.
-- **Problema:** "WSP" na RFC 5234 é só espaço e tabulação; quebras de linha num `@q` digitado em várias linhas seriam rejeitadas. A gramática também não diz se palavras-chave precisam de separação (`a=1ORb=2`).
-- **Interpretação:** só espaço e tabulação; palavras-chave precisam de fronteira (D17).
-- **Proposta:** definir o espaço permitido (talvez incluir CR e LF) e a fronteira das palavras-chave.
-- **Status:** resolvido pela spec em 2026-11-27 (seção 3.1: espaço inclui CR e LF; palavras-chave precisam de fronteira). Mudança: CR e LF passaram a ser aceitos entre tokens.
+- **File and rule:** `03-sql-syntax.md`, `SQL_PARSE`, `SQL_REJECT`.
+- **Problem:** "WSP" in RFC 5234 is only space and tab; line breaks in a `@q` typed over several lines would be rejected. The grammar also does not say whether keywords need separation (`a=1ORb=2`).
+- **Interpretation:** only space and tab; keywords need a boundary (D17).
+- **Proposal:** define the allowed whitespace (perhaps include CR and LF) and the boundary of keywords.
+- **Status:** resolved by the spec on 2026-11-27 (section 3.1: whitespace includes CR and LF; keywords need a boundary). Change: CR and LF are now accepted between tokens.
 
-## S11 Comparações com `NULL` na sintaxe SQL
+## S11 Comparisons with `NULL` in the SQL syntax
 
-- **Arquivo e regra:** `03-sql-syntax.md`, tabela 3.2.
-- **Problema:** `literal` inclui `NULL`, então `f = NULL` e `f > NULL` são gramaticais, mas a tabela só mapeia `IS NULL`.
-- **Interpretação:** `= NULL` é `eq null`, `!=`/`<>` `NULL` é `ne null`; faixa com `NULL` é erro (S06).
-- **Proposta:** mapear ou proibir na gramática.
-- **Status:** resolvido pela spec em 2026-11-27 (tabela 3.2: `= NULL` é `eq null`, `!=`/`<>` `NULL` é `ne null`, faixa com `NULL` é inválida por `ORDER_TYPES`). Só o código de erro da faixa mudou (S06).
+- **File and rule:** `03-sql-syntax.md`, table 3.2.
+- **Problem:** `literal` includes `NULL`, so `f = NULL` and `f > NULL` are grammatical, but the table only maps `IS NULL`.
+- **Interpretation:** `= NULL` is `eq null`, `!=`/`<>` `NULL` is `ne null`; a range with `NULL` is an error (S06).
+- **Proposal:** map or forbid in the grammar.
+- **Status:** resolved by the spec on 2026-11-27 (table 3.2: `= NULL` is `eq null`, `!=`/`<>` `NULL` is `ne null`, a range with `NULL` is invalid by `ORDER_TYPES`). Only the range error code changed (S06).
 
-## S12 Literal tipado inválido na query string
+## S12 Invalid typed literal in the query string
 
-- **Arquivo e regra:** `04-query-string.md`, `QS_VALUE_ORDER`; `03-sql-syntax.md`, `SQL_TYPED_LITERALS`.
-- **Problema:** `?d=>= TIMESTAMP 'ontem'` casa a gramática, mas o valor não é RFC 3339.
-- **Interpretação:** falha (não cai para string literal).
-- **Proposta:** dizer que validar o literal faz parte do parse.
-- **Status:** resolvido pela spec em 2026-11-27 (`SQL_TYPED_LITERALS`: valor inválido faz o filtro falhar; `QS_VALUE_COMMITTED`). Sem mudança de comportamento.
+- **File and rule:** `04-query-string.md`, `QS_VALUE_ORDER`; `03-sql-syntax.md`, `SQL_TYPED_LITERALS`.
+- **Problem:** `?d=>= TIMESTAMP 'ontem'` matches the grammar, but the value is not RFC 3339.
+- **Interpretation:** it fails (it does not fall to a literal string).
+- **Proposal:** say that validating the literal is part of the parse.
+- **Status:** resolved by the spec on 2026-11-27 (`SQL_TYPED_LITERALS`: an invalid value makes the filter fail; `QS_VALUE_COMMITTED`). No change in behavior.
 
-## S13 Sem regra para o tipo `$undefined` e outros tipos ECSON como valor de campo
+## S13 No rule for the `$undefined` type and other ECSON types as a field value
 
-- **Arquivo e regra:** `01-query-model.md`, `NULL_EQ`, `NULL_EXISTS`.
-- **Problema:** um campo com valor `undefined` (ECSON `$undefined`) está presente ou ausente?
-- **Interpretação:** presente, com tipo próprio (não é igual a `null`).
-- **Proposta:** dizer na seção 1.3.
-- **Status:** resolvido pela spec em 2026-11-27 (`NULL_UNDEFINED`: campo `undefined` é ausente). Mudança: o avaliador trata `undefined` como ausente (antes, presente com tipo próprio); o PostgreSQL lê `{"$undefined": true}` guardado no `jsonb` como ausente (`NULLIF`); no MongoDB vale a suposição de que o driver omite `undefined` (D39). Ver S30.
-
-## S14 MongoDB compara tipos numéricos diferentes
-
-- **Arquivo e regra:** `01-query-model.md`, `NO_COERCION`, nota "For providers".
-- **Problema:** o MongoDB compara int32, int64, double e Decimal128 como uma só família; um campo que mistura número ECSON e `$bigint` ou `$numberDecimal` casaria entre tipos.
-- **Interpretação:** o tradutor emite comparações nativas e documenta a suposição de que cada campo guarda um só tipo numérico ECSON. Um guarda com `$type` não é exato em arrays (o tipo e o valor podem vir de elementos diferentes).
-- **Proposta:** a nota "For providers" pode citar essa diferença.
-- **Status:** resolvido pela spec em 2026-11-27 (nota "For providers" da seção 1.3 cita a família numérica do MongoDB e manda documentar a suposição ou conferir o tipo). Sem mudança: o tradutor documenta a suposição.
-
-## S15 MongoDB compara documentos pela ordem das chaves
-
-- **Arquivo e regra:** S03 e nota "For providers".
-- **Problema:** `{ p: { $eq: { a: 1, b: 2 } } }` não casa `{ b: 2, a: 1 }` no MongoDB.
-- **Interpretação:** operando com objeto de mais de uma chave falha no tradutor MongoDB.
-- **Proposta:** citar na nota "For providers".
-- **Status:** resolvido pela spec em 2026-11-27 (nota "For providers": quem não compara objetos sem ordem de chaves falha com objeto de mais de uma chave). Sem mudança.
-
-## S16 Semântica do Notion não documentada
+- **File and rule:** `01-query-model.md`, `NULL_EQ`, `NULL_EXISTS`.
+- **Problem:** is a field with the value `undefined` (ECSON `$undefined`) present or absent?
+- **Interpretation:** present, with its own type (it is not equal to `null`).
+- **Proposal:** say it in section 1.3.
+- **Status:** resolved by the spec on 2026-11-27 (`NULL_UNDEFINED`: an `undefined` field is absent). Change: the evaluator treats `undefined` as absent (before, present with its own type); PostgreSQL reads `{"$undefined": true}` stored in `jsonb` as absent (`NULLIF`); in MongoDB the assumption holds that the driver omits `undefined` (D39). See S30.
 
-- **Arquivo e regra:** nota "For providers" da seção 1.3.
-- **Problema:** a documentação oficial do Notion não diz: se `equals`, `contains` etc. de texto diferenciam maiúsculas; se `does_not_equal` inclui propriedades vazias; como uma data sem hora se compara com uma propriedade com hora; e (relato de terceiros) uma string vazia faz o Notion ignorar a condição. Sem cabeçalho beta, `status` `equals` também casa nome de grupo.
-- **Interpretação:** complementos sempre somam `is_empty` explicitamente (o teste de modelo do tradutor confere o resultado com as duas leituras de `does_not_*` em propriedade vazia, casando ou não); string vazia em texto, `select`, `status` e `multi_select` falha; `like` não é suportado; propriedade `date` é tratada como só de data (operando `$plaindate`); o limite de 100 itens por composto citado no esquema da API (resumo não confirmado) não é verificado pelo tradutor; `equals` de texto é tratado como exato (suposição a confirmar com a API real); o provider deve enviar `Notion-Beta: status-group-filters-2026-10-06` para `status` exato.
-- **Proposta:** registrar na nota "For providers" e confirmar com testes na API real.
-- **Status:** resolvido pela spec em 2026-11-27 (nota "For providers": somar propriedades vazias aos complementos e falhar no que não se traduz com exatidão). Sem mudança.
-
-## S17 Expressões regulares nas fontes
+## S14 MongoDB compares different numeric types
 
-- **Arquivo e regra:** `01-query-model.md`, `OPS_SETS` (Regex).
-- **Problema:** o conjunto Regex exige expressões ECMAScript; MongoDB usa PCRE, PostgreSQL usa POSIX ARE e o Notion não tem regex. Não há equivalência exata.
-- **Interpretação:** nenhum tradutor suporta `@regex` (falha com `OPS_UNSUPPORTED_FAIL`); só o avaliador em memória.
-- **Proposta:** definir um subconjunto portátil de regex, se desejado.
-- **Status:** resolvido pela spec em 2026-11-27 (`REGEX_DIALECT`, seção 1.5.3: o avaliador usa ECMAScript; o tradutor passa o padrão sem tradução, como valor ligado, e o dialeto da fonte vale; falha sem regex ou com flag inexprimível). Mudança: MongoDB (`$regex` com o padrão e as opções `i`, `m`, `s`) e PostgreSQL (`~` ou `~*`, padrão como parâmetro) passaram a suportar o conjunto Regex; Notion continua falhando (`OPS_UNSUPPORTED_FAIL`). Ver S33.
-
-## S18 `@all` e `@size` fora de arrays
+- **File and rule:** `01-query-model.md`, `NO_COERCION`, note "For providers".
+- **Problem:** MongoDB compares int32, int64, double and Decimal128 as a single family; a field that mixes an ECSON number and `$bigint` or `$numberDecimal` would match across types.
+- **Interpretation:** the translator emits native comparisons and documents the assumption that each field stores a single ECSON numeric type. A guard with `$type` is not exact on arrays (the type and the value can come from different elements).
+- **Proposal:** the note "For providers" can cite this difference.
+- **Status:** resolved by the spec on 2026-11-27 (note "For providers" in section 1.3 cites the numeric family of MongoDB and says to document the assumption or check the type). No change: the translator documents the assumption.
 
-- **Arquivo e regra:** `01-query-model.md`, tabela de conjuntos opcionais.
-- **Problema:** não diz o que acontece com campo que não é array (o MongoDB trata `$all: [x]` como `eq x` num escalar) nem se `@size` olha arrays aninhados.
-- **Interpretação:** só casam quando o valor do campo é array; não olham elementos aninhados.
-- **Proposta:** dizer na tabela.
-- **Status:** resolvido pela spec em 2026-11-27 (`ARRAY_SET_ARRAYS_ONLY`; tabela 1.5: `@size` não conta aninhados). Sem mudança; vale também para `@elemMatch`.
-
-## S19 Parâmetro `@` desconhecido
+## S15 MongoDB compares documents by key order
 
-- **Arquivo e regra:** `04-query-string.md`, `QS_CONTROL_UNKNOWN`.
-- **Problema:** a biblioteca não sabe qual protocolo a usa.
-- **Interpretação:** o parser devolve todos os parâmetros `@` com a marca `known`; o modo estrito falha (decisão do coordenador).
-- **Proposta:** nenhuma; registro do comportamento.
+- **File and rule:** S03 and the note "For providers".
+- **Problem:** `{ p: { $eq: { a: 1, b: 2 } } }` does not match `{ b: 2, a: 1 }` in MongoDB.
+- **Interpretation:** an operand with an object of more than one key fails in the MongoDB translator.
+- **Proposal:** cite in the note "For providers".
+- **Status:** resolved by the spec on 2026-11-27 (note "For providers": whoever does not compare objects without key order fails with an object of more than one key). No change.
 
-## S20 Complexidade de expressões regulares
-
-- **Arquivo e regra:** `05-security.md`, `SEC_LIMITS`.
-- **Problema:** "complexidade" não é definida.
-- **Interpretação:** limite opcional pelo tamanho do `source`.
-- **Proposta:** sugerir métricas (tamanho, quantificadores aninhados).
-- **Status:** resolvido pela spec em 2026-11-27 (`SEC_LIMITS` dá tamanho do padrão e quantificadores aninhados como exemplos, sem obrigação). Sem mudança: o limite opcional continua pelo tamanho do `source`.
+## S16 Undocumented Notion semantics
 
-## S21 Substitutos UTF-16 isolados em caminhos e strings
-
-- **Arquivo e regra:** `01-query-model.md`, `PATH_DOT_NOTATION`; `03-sql-syntax.md`, gramática de string e de identificador entre aspas.
-- **Problema:** as faixas do ABNF (`%x2F-10FFFF`, `%x23-10FFFF`) incluem literalmente U+D800 a U+DFFF, que não são valores escalares Unicode e não podem ser codificados em UTF-8. A gramática também não diz que um ponto final (`"a."`) abre um segmento vazio, que a regra `segment` não admite.
-- **Interpretação:** substitutos UTF-16 isolados são rejeitados (`PATH_DOT_NOTATION`, categoria `syntax`), porque não são valores escalares Unicode. Um ponto final (`"a."`) é um segmento vazio e é rejeitado pela mesma regra.
-- **Proposta:** dizer "Unicode scalar values" na gramática (faixas `%x20-D7FF / %xE000-10FFFF`) e acrescentar um exemplo de ponto final.
-- **Status:** resolvido pela spec em 2026-11-27 (gramáticas das seções 1.2 e 3.1 com valores escalares Unicode; exemplo `address.` inválido). Sem mudança de comportamento.
+- **File and rule:** note "For providers" in section 1.3.
+- **Problem:** the official Notion documentation does not say: whether text `equals`, `contains` etc. are case sensitive; whether `does_not_equal` includes empty properties; how a date without time compares with a property with time; and (third party report) an empty string makes Notion ignore the condition. Without the beta header, `status` `equals` also matches a group name.
+- **Interpretation:** complements always add `is_empty` explicitly (the translator's model test checks the result against both readings of `does_not_*` on an empty property, matching or not); an empty string in text, `select`, `status` and `multi_select` fails; `like` is not supported; a `date` property is treated as date only (`$plaindate` operand); the limit of 100 items per compound cited in the API schema (summary not confirmed) is not checked by the translator; text `equals` is treated as exact (assumption to confirm with the real API); the provider must send `Notion-Beta: status-group-filters-2026-10-06` for exact `status`.
+- **Proposal:** record in the note "For providers" and confirm with tests on the real API.
+- **Status:** resolved by the spec on 2026-11-27 (note "For providers": add empty properties to the complements and fail on what does not translate exactly). No change.
 
-## S22 `in` com `null` na lista
+## S17 Regular expressions in the sources
 
-- **Arquivo e regra:** `01-query-model.md`, `OPS_CORE` (`in`, `nin`), `NULL_EQ`, `NULL_NE`.
-- **Problema:** `in` "casa quando o valor do campo é igual a um dos valores da lista", mas não está dito se `in [null]` segue `NULL_EQ` (casa campo ausente) como `eq null`. D11 só lista `eq null` como exceção.
-- **Interpretação:** `in [v1, ..., vn]` é a disjunção de `eq v1`, ..., `eq vn`; com `null` na lista, casa também campo ausente e caminho sem candidatos (igual ao MongoDB `$in: [null]`). `nin` continua sendo o complemento exato de `in`.
-- **Proposta:** dizer na tabela da seção 1.4 que `in` equivale a `or` de `eq` sobre a lista.
-- **Status:** resolvido pela spec em 2026-11-27 (tabela 1.4: `in [a, b]` equivale a `eq a` ou `eq b`; `nin` é o complemento exato). Sem mudança.
+- **File and rule:** `01-query-model.md`, `OPS_SETS` (Regex).
+- **Problem:** the Regex set requires ECMAScript expressions; MongoDB uses PCRE, PostgreSQL uses POSIX ARE and Notion has no regex. There is no exact equivalence.
+- **Interpretation:** no translator supports `@regex` (it fails with `OPS_UNSUPPORTED_FAIL`); only the in-memory evaluator does.
+- **Proposal:** define a portable regex subset, if desired.
+- **Status:** resolved by the spec on 2026-11-27 (`REGEX_DIALECT`, section 1.5.3: the evaluator uses ECMAScript; the translator passes the pattern without translation, as a bound value, and the source dialect applies; it fails without regex or with an inexpressible flag). Change: MongoDB (`$regex` with the pattern and the options `i`, `m`, `s`) and PostgreSQL (`~` or `~*`, pattern as a parameter) now support the Regex set; Notion still fails (`OPS_UNSUPPORTED_FAIL`). See S33.
 
-## S23 Geometrias GeoJSON vazias, `bbox` e membros estrangeiros
+## S18 `@all` and `@size` outside arrays
 
-- **Arquivo e regra:** `01-query-model.md`, `GEO_GEOJSON`.
-- **Problema:** a RFC 7946 admite arrays de coordenadas vazios (geometria "nula", seção 3.1), `GeometryCollection` sem geometrias, o membro `bbox` e membros estrangeiros. A spec não diz se operandos assim são aceitos, nem como tradutores tratam membros que a fonte não conhece.
-- **Interpretação:** erro `GEO_GEOJSON`: coordenadas e `geometries` precisam ter ao menos um elemento; o objeto de geometria só pode ter `type` e `coordinates` (ou `geometries`); `bbox` e membros estrangeiros são rejeitados. A ordem de giro dos anéis não é verificada (a RFC pede que parsers não rejeitem).
-- **Proposta:** definir o subconjunto de GeoJSON aceito como operando.
-- **Status:** resolvido pela spec em 2026-11-27 (`GEO_GEOJSON_MEMBERS`: `bbox` e membros estrangeiros são aceitos e ignorados; coordenadas vazias e `GeometryCollection` sem geometrias falham). Mudança: o núcleo deixou de rejeitar `bbox` e membros estrangeiros (mantidos no operando, nunca lidos).
+- **File and rule:** `01-query-model.md`, table of optional sets.
+- **Problem:** it does not say what happens with a field that is not an array (MongoDB treats `$all: [x]` as `eq x` on a scalar) or whether `@size` looks at nested arrays.
+- **Interpretation:** they only match when the field value is an array; they do not look at nested elements.
+- **Proposal:** say it in the table.
+- **Status:** resolved by the spec on 2026-11-27 (`ARRAY_SET_ARRAYS_ONLY`; table 1.5: `@size` does not count nested ones). No change; it also holds for `@elemMatch`.
 
-## S24 `NOT` repetido na sintaxe SQL
+## S19 Unknown `@` parameter
 
-- **Arquivo e regra:** `03-sql-syntax.md`, gramática 3.1 (`not-expr`), `SQL_REJECT`.
-- **Problema:** `not-expr = [ "NOT" ] primary` admite um único `NOT`, e `primary` não é `not-expr`; logo `NOT NOT a = 1` não casa a gramática, embora quem conhece SQL espere que case. A tabela 3.2 só diz que `NOT` vira `not`.
-- **Interpretação:** a gramática vale ao pé da letra: `NOT NOT a = 1` é `SQL_REJECT`; `NOT (NOT a = 1)` é aceito.
-- **Proposta:** decidir entre `not-expr = "NOT" not-expr / primary` (cadeias de `NOT`, que então contam para o limite de profundidade) e deixar a regra como está, com um exemplo.
-- **Status:** resolvido pela spec em 2026-11-27 (`not-expr = "NOT" not-expr / primary`). Mudança: `NOT NOT a = 1` é aceito; cada `NOT` conta para o teto embutido de profundidade (D20).
+- **File and rule:** `04-query-string.md`, `QS_CONTROL_UNKNOWN`.
+- **Problem:** the library does not know which protocol uses it.
+- **Interpretation:** the parser returns all `@` parameters with the `known` mark; strict mode fails (coordinator decision).
+- **Proposal:** none; record of the behavior.
 
-## S25 Igualdade de decimais (`$numberDecimal`)
+## S20 Complexity of regular expressions
 
-- **Arquivo e regra:** `01-query-model.md`, `OPS_CORE` (`eq`, `ne`, `in`, `nin`, faixas), `NO_COERCION`; tipos do ECSON (etiqueta BSON `$numberDecimal`).
-- **Problema:** a spec não define a igualdade de valores `$numberDecimal`. O PostgreSQL compara `numeric` por valor (`1.0 = 1.00`), enquanto o avaliador do núcleo trata a etiqueta como valor desconhecido e compara o texto bruto (`"1.0"` difere de `"1.00"`). Faixas (`gt`, `lt`, ...) com operando decimal também não estão definidas: o núcleo não ordena etiquetas desconhecidas.
-- **Interpretação:** o tradutor PostgreSQL usa igualdade numérica em colunas mapeadas como `decimal`; o núcleo rejeita faixas com operando decimal (não ordenável, `NO_COERCION`). A diferença com o avaliador (texto bruto) fica registrada como divergência conhecida (D26).
-- **Proposta:** definir a comparação de decimais por valor na spec (igualdade e ordem numéricas, `1.0 = 1.00`) e fazer o avaliador do núcleo segui-la.
-- **Status:** resolvido pela spec em 2026-11-27 (`EQUALITY_DECIMAL`: igualdade e ordem por valor numérico, só entre decimais). Mudança: o avaliador compara `$numberDecimal` por valor (tipo `decimal`, D38), em igualdade e faixas; operando com texto que não é Decimal128 exato falha com `JSON_OPERANDS_ECSON`; o PostgreSQL traduz faixas em coluna `decimal`; a divergência de D26 acabou.
+- **File and rule:** `05-security.md`, `SEC_LIMITS`.
+- **Problem:** "complexity" is not defined.
+- **Interpretation:** optional limit by the size of the `source`.
+- **Proposal:** suggest metrics (size, nested quantifiers).
+- **Status:** resolved by the spec on 2026-11-27 (`SEC_LIMITS` gives pattern size and nested quantifiers as examples, without obligation). No change: the optional limit is still by the size of the `source`.
 
-## S26 Operando de modelo montado à mão fora do modelo do ECSON
-- **Arquivo e regra:** `02-json-syntax.md`, `JSON_OPERANDS_ECSON`; ECSON `5.5` (`OUT_OF_MODEL_JSON`, `OUT_OF_MODEL_REPORT`).
-- **Problema:** a regra exige que operandos sejam valores ECSON decodificados, o que cobre a sintaxe JSON (entrada de cliente). Para modelo montado em código, a spec não diz o que acontece com um operando que o ECSON ainda aceita escrever, mas só com perda: desde o ECSON `c94d306`, `encode` trata função, instância de classe sem tag e símbolo como `JSON.stringify` (função vira `null`, `{ a: fn }` vira `{}`) em vez de falhar. Serializar o modelo (`toModelJson`) trocaria o operando por outro em silêncio (`eq null` casa ausentes, NULL_EQ).
-- **Interpretação:** `toModelJson` com o codec padrão falha com `JSON_OPERANDS_ECSON` (categoria `operand`) em qualquer valor fora do modelo (D34). Com um codec do chamador vale a política dele.
-- **Proposta:** a spec do UnQuery declarar que valor de operando fora do modelo do ECSON é erro `JSON_OPERANDS_ECSON` também na serialização do modelo, não só na leitura.
-- **Status:** resolvido pela spec em 2026-11-27 (`02-json-syntax.md`, nova regra `JSON_OPERANDS_IN_MODEL`: operando que o ECSON serializaria com perda faz o filtro falhar na avaliação, na tradução e na conversão para outra representação, como a forma JSON do modelo; nunca vira `null` nem é omitido). O código de erro passou de `JSON_OPERANDS_ECSON` para `JSON_OPERANDS_IN_MODEL` (categoria `operand`, D35). Mudanças: `checkCondition`, chamado pelo avaliador e pelos três tradutores, confere o operando no modelo central do ECSON antes das regras do operador (antes, a avaliação comparava uma função por identidade e os tradutores falhavam com `NO_COERCION`); `toModelJson` falha também com codec do chamador, que deixou de seguir a política do `JSON.stringify` (tipos e classes registrados nele contam como parte do modelo). `condition()` continua sem conferir, para não recusar tipos de extensão vindos do codec de um analisador. Vetores: `conformance/vectors/{core,mongodb,postgres,notion}/operands-in-model.json` (62 casos), com as operações novas `evaluateModel`, `toModelJson` e `translate*Model` e as descrições `host` e `toJSON` do formato comum.
-
-## S27 Desembrulho de array depois de um índice
-
-- **Arquivo e regra:** `01-query-model.md`, `PATH_ARRAYS`, `PATH_INDEX`.
-- **Problema:** `PATH_ARRAYS` desembrulha quando "um segmento resolve para um array e não tem índice". Em `a[0].b`, se `a[0]` é ele mesmo um array, não está dito se `b` é procurado nos elementos de `a[0]`.
-- **Interpretação:** não: o segmento `a[0]` tem índice, então o elemento é usado como está; um array ali não tem o campo `b` (ausente). Um índice seguido de outro índice (`m[1][0]`) seleciona dentro do array. No fim do caminho, `PATH_ARRAY_VALUE` vale normalmente (`a[0]` `eq 1` casa `{ "a": [[1, 2]] }`).
-- **Proposta:** dizer em `PATH_ARRAYS` que o desembrulho só acontece no segmento sem índice, nunca depois de um índice.
-- **Status:** resolvido pela spec em 2026-11-27 (`9f20f67`, `PATH_ARRAYS`: um segmento com índice usa o elemento como está). Sem mudança de comportamento; vetores citam `PATH_ARRAYS`.
-
-## S28 Tamanho do índice
-
-- **Arquivo e regra:** `01-query-model.md`, gramática `index`.
-- **Problema:** a gramática não limita os dígitos de `[n]`.
-- **Interpretação:** índice acima de 2^53 - 1 falha com `PATH_DOT_NOTATION` (não seria representado com exatidão).
-- **Proposta:** nenhuma; registro.
-
-## S29 Faixas com `Duration`, `ZonedDateTime` e `NaN`
-
-- **Arquivo e regra:** `01-query-model.md`, `ORDER_TYPES`.
-- **Problema:** `ORDER_TYPES` lista `$duration` e `$zoneddatetime` como ordenáveis, mas não diz a ordem. `Temporal.Duration.compare` falha sem data de referência quando há anos, meses ou semanas (não têm duração fixa). A regra também lista tipos, não valores: `NaN` (número ou decimal) e data inválida não têm lugar numa ordem.
-- **Interpretação:** `ZonedDateTime` se ordena pelo instante (data, hora e deslocamento do texto; fuso e calendário não mudam a ordem; a igualdade continua exigindo o mesmo fuso e calendário). `Duration` se ordena pela duração, com dia de 24 horas (como `Temporal.Duration.compare` sem `relativeTo`); uma duração com anos, meses ou semanas não é ordenável e falha com `ORDER_TYPES` como operando (e não casa como valor). `NaN` e data inválida como operando de faixa falham com `ORDER_TYPES`. Os tradutores não têm coluna nem forma para `ZonedDateTime` e `Duration` e falham com `NO_COERCION`.
-- **Proposta:** dizer a ordem de `$duration` (sem unidades de calendário ou com data de referência) e de `$zoneddatetime`, e se `NaN` é operando válido.
-- **Status:** resolvido pela spec em 2026-11-27 (`9f20f67`, regra nova `ORDER_TEMPORAL`). Sem mudança de comportamento; vetores citam `ORDER_TEMPORAL` e a falha continua com `ORDER_TYPES`, como a regra pede.
-
-## S30 `undefined` como operando e como elemento
-
-- **Arquivo e regra:** `01-query-model.md`, `NULL_UNDEFINED`, `NULL_EQ`.
-- **Problema:** `NULL_UNDEFINED` trata o valor de campo `undefined` como ausente, mas não diz o que fazem `eq` com operando `undefined` nem um elemento `undefined` dentro de um array (o JSON puro o escreve como `null`).
-- **Interpretação:** `eq undefined` é "o campo está ausente" (casa quando nenhum candidato está presente, ou quando um array guarda `undefined`), e `ne undefined` é o complemento; `in` com `undefined` na lista segue o mesmo. Um elemento `undefined` num array conta como `null` para `eq null` (mesmo resultado em ECSON e em JSON puro). Os tradutores falham com `NO_COERCION` para operando `undefined` (não têm forma guardada).
-- **Proposta:** dizer na seção 1.3 o que vale para o operando e para elementos.
-- **Status:** resolvido pela spec em 2026-11-27 (`9f20f67`, regra nova `NULL_UNDEFINED_OPERAND`). Sem mudança de comportamento; vetores citam a regra. Revisto em 2026-11-30 (`NULL_UNDEFINED_IN_OPERAND`, `NULL_UNDEFINED_ELEMENT`): `undefined` dentro de operando faz o filtro falhar, exceto como elemento da lista de `in`/`nin`, e `eq undefined` não casa mais array que guarda `undefined`; ver D42 e S35 a S37.
-
-## S31 `PATH_ARRAY_EMPTY` e complementos
-
-- **Arquivo e regra:** `01-query-model.md`, `PATH_ARRAY_EMPTY`, `NULL_NE`.
-- **Problema:** `PATH_ARRAY_EMPTY` diz que, num caminho que passa por array vazio, só `@exists false` e `@eq null` casam e "outras condições não casam"; `NULL_NE` manda `ne` casar onde `eq` não casa.
-- **Interpretação:** complementos (`ne`, `nin`, `not`, `nor`) seguem `NULL_NE`: `a.b` `ne 1` casa `{ "a": [] }`. "Outras condições" são as positivas (`eq` não nulo, faixas, `like`, `in` sem `null`, `exists true`, conjuntos).
-- **Proposta:** dizer "other conditions, except complements, MUST NOT match".
-- **Status:** resolvido pela spec em 2026-11-27 (`9f20f67`, `PATH_ARRAY_EMPTY`: complementos seguem `NULL_NE`). Sem mudança de comportamento.
-
-## S32 Formas do operando de `@elemMatch`
-
-- **Arquivo e regra:** `01-query-model.md`, `ELEM_MATCH`.
-- **Problema:** a regra decide a forma pelas chaves (todas com `@`: condições sobre o elemento; senão, filtro). Não diz o que fazer com `@and`, `@or` e `@nor` numa operação só com chaves `@`, com o operando `{}`, nem com um elemento que é ele mesmo array na forma de documento.
-- **Interpretação:** só chaves `@` é a forma de valor, um objeto de operadores como os de campo: `@not` vale, e `@and`, `@or`, `@nor` falham com `OPS_UNSUPPORTED_FAIL` (para combinar, usa-se a forma de documento com uma chave de campo). `{}` é a forma de valor sem condições: casa todo array não vazio. Na forma de documento, um elemento que não é objeto (escalar, `null` ou array) não tem campos: todos os caminhos são ausentes e o array não é desembrulhado. Operando que não é objeto falha com `ELEM_MATCH` (categoria `syntax`).
-- **Proposta:** dizer na seção 1.5.2.
-- **Status:** resolvido pela spec em 2026-11-27 (`9f20f67`, regra nova `ELEM_MATCH_FORMS`). Mudança: `@and`, `@or` e `@nor` na forma de valor (também dentro de `@not`) e operando que não é objeto falham com o código `ELEM_MATCH_FORMS` (categoria `syntax`; antes `OPS_UNSUPPORTED_FAIL` e `ELEM_MATCH`); operando de modelo que não é filtro também (categoria `operand`).
-
-## S33 Flags de regex sem efeito no casamento
-
-- **Arquivo e regra:** `01-query-model.md`, `REGEX_DIALECT`.
-- **Problema:** a regra manda falhar quando a fonte "não expressa uma flag". As flags `g`, `y` e `d` do ECMAScript não mudam se uma string casa num teste isolado (o avaliador já as ignora, D14).
-- **Interpretação:** os tradutores ignoram `d`, `g` e `y`; MongoDB traduz `i`, `m` e `s` para as opções do `$regex` e falha com `u` e `v`; PostgreSQL traduz `i` para `~*` e falha com `m`, `s`, `u` e `v` (o `~` não tem opções sem mudar o padrão). Falha: `REGEX_DIALECT`, categoria `translation`. Um padrão inválido no dialeto da fonte só falha na fonte, ao executar.
-- **Proposta:** dizer quais flags importam.
-- **Status:** resolvido pela spec em 2026-11-27 (`9f20f67`, `REGEX_DIALECT`: `d`, `g` e `y` são ignoradas). Sem mudança de comportamento; vetores novos no MongoDB e no PostgreSQL. Revisto em 2026-11-30 (`REGEX_FLAGS`): `y` prende o casamento ao início da string, e MongoDB e PostgreSQL falham com ela (`REGEX_UNSUPPORTED_FAIL`); ver D42.
-
-## S34 `Decimal128` do `@ecson/bson` como operando
-
-- **Arquivo e regra:** `01-query-model.md`, `EQUALITY_DECIMAL`; `02-json-syntax.md`, `JSON_OPERANDS_IN_MODEL`.
-- **Problema:** com o codec do `@ecson/bson` no analisador (`ParseOptions.ecson`), `{"$numberDecimal": "1.0"}` vira uma instância de `Decimal128`. O avaliador e os tradutores conferem o operando no modelo central do ECSON (D35), onde essa instância é objeto de classe sem etiqueta, então o filtro falha com `JSON_OPERANDS_IN_MODEL`. Só a etiqueta desconhecida do codec padrão chega ao tipo `decimal` (D38).
-- **Interpretação:** fica como está (decisão do coordenador): decimais funcionam com o codec padrão; com o codec do `@ecson/bson`, falham de forma explícita, nunca em silêncio.
-- **Proposta:** decidir como implementações sem codec reconhecem tipos de extensão oficiais (por exemplo, o núcleo conhecer `Decimal128` do `@ecson/bson`, ou avaliador e tradutores aceitarem um codec).
-
-## S35 `eq undefined` num caminho que atravessa array
-
-- **Arquivo e regra:** `01-query-model.md`, `NULL_UNDEFINED_OPERAND`, `PATH_ARRAYS`.
-- **Problema:** `eq undefined` "MUST match exactly the documents where the field is missing", e `PATH_ARRAYS` diz que a condição casa se casar o valor achado em pelo menos um elemento. Em `{ "items": [{ "price": 1 }, {}] }`, `items.price` com `eq undefined` casa pelo segundo elemento (`PATH_ARRAYS`) ou não casa, porque o campo existe no primeiro?
-- **Interpretação:** fica como estava (S30): `eq undefined` casa só quando nenhum candidato está presente (o exemplo dá `false`), enquanto `eq null` dá `true`. Só o avaliador decide; MongoDB e PostgreSQL falham com `NO_COERCION` para operando `undefined`.
-- **Proposta:** dizer se `eq undefined` segue `PATH_ARRAYS` (como `eq null`) ou vale para o caminho inteiro.
-- **Status:** resolvido pela spec em 2026-11-30 (`37a7626`, `NULL_UNDEFINED_OPERAND`: segue `PATH_ARRAYS`, como `eq null`). Mudança: o avaliador casa quando falta o campo em pelo menos um elemento (ou o caminho passa por array vazio); o PostgreSQL traduz `eq undefined` (antes `NO_COERCION`); o MongoDB traduz caminho de um segmento para `$exists: false` e falha em caminho mais longo (`PROVIDER_EXACT_OR_FAIL`). Ver D45.
-
-## S36 `undefined` dentro de `Set` ou `Map` de operando
-
-- **Arquivo e regra:** `01-query-model.md`, `NULL_UNDEFINED_IN_OPERAND`.
-- **Problema:** a regra fala de "array or object operand". Um `$set` ou `$map` com `undefined` dentro não é array nem objeto simples.
-- **Interpretação:** só arrays e objetos simples (em qualquer profundidade, um dentro do outro) são conferidos; `new Set([undefined])` continua valendo e é comparado como está.
-- **Proposta:** dizer se `$set` e `$map` contam como "array or object operand".
-- **Status:** resolvido pela spec em 2026-11-30 (`37a7626`, `NULL_UNDEFINED_IN_OPERAND` vale para `$set` e `$map`). Mudança: `undefined` dentro de `Set` ou como chave ou valor de `Map` de operando faz o filtro falhar. Ver D45.
-
-## S37 Membro `undefined` dentro de valor comparado
-
-- **Arquivo e regra:** `01-query-model.md`, `NULL_UNDEFINED`, `NULL_UNDEFINED_ELEMENT`, `EQUALITY_VALUES`.
-- **Problema:** `NULL_UNDEFINED` fala de "a field whose value is `undefined`"; não diz se um membro `undefined` dentro de um objeto do documento conta como ausente quando o objeto inteiro é comparado com `eq`. `{ "a": { "b": 1, "c": undefined } }` com `a` `eq { "b": 1 }`: o JSON puro escreveria `{ "b": 1 }` e casaria.
-- **Interpretação:** conta como ausente (mesmo resultado em ECSON e em JSON puro, como diz o Rationale): a igualdade de objetos ignora membros `undefined`, no avaliador e no PostgreSQL. Elemento `undefined` é `null` (`NULL_UNDEFINED_ELEMENT`) também dentro de arrays aninhados.
-- **Proposta:** estender `NULL_UNDEFINED` a membros de valores comparados, ou dizer o contrário.
-- **Status:** resolvido pela spec em 2026-11-30 (`37a7626`, `EQUALITY_VALUES`: membro `undefined` conta como ausente). Já implementado (D42); sem mudança.
-
-## S38 O que é "empty coordinates" em `GEO_GEOJSON_EMPTY`
-
-- **Arquivo e regra:** `01-query-model.md`, `GEO_GEOJSON_EMPTY`.
-- **Problema:** `{ "type": "Polygon", "coordinates": [[]] }` tem um anel vazio, mas `coordinates` não é vazio.
-- **Interpretação:** `GEO_GEOJSON_EMPTY` vale quando `coordinates` é `[]` ou quando a `GeometryCollection` não tem geometrias (ou tem uma geometria vazia); `[[]]` é GeoJSON inválido (o anel precisa de 4 posições) e falha com `GEO_GEOJSON`.
-- **Proposta:** dizer se partes vazias (anel, linha) também contam como geometria vazia.
-- **Status:** resolvido pela spec em 2026-11-30 (`37a7626`, `GEO_GEOJSON_EMPTY`: só `coordinates` vazio; linha com menos de 2 posições e anel com menos de 4 são `GEO_GEOJSON`). Já implementado (D43); sem mudança.
+## S21 Lone UTF-16 surrogates in paths and strings
+
+- **File and rule:** `01-query-model.md`, `PATH_DOT_NOTATION`; `03-sql-syntax.md`, grammar of string and quoted identifier.
+- **Problem:** the ABNF ranges (`%x2F-10FFFF`, `%x23-10FFFF`) literally include U+D800 to U+DFFF, which are not Unicode scalar values and cannot be encoded in UTF-8. The grammar also does not say that a trailing dot (`"a."`) opens an empty segment, which the `segment` rule does not allow.
+- **Interpretation:** lone UTF-16 surrogates are rejected (`PATH_DOT_NOTATION`, category `syntax`), because they are not Unicode scalar values. A trailing dot (`"a."`) is an empty segment and is rejected by the same rule.
+- **Proposal:** say "Unicode scalar values" in the grammar (ranges `%x20-D7FF / %xE000-10FFFF`) and add an example with a trailing dot.
+- **Status:** resolved by the spec on 2026-11-27 (grammars of sections 1.2 and 3.1 with Unicode scalar values; example `address.` invalid). No change in behavior.
+
+## S22 `in` with `null` in the list
+
+- **File and rule:** `01-query-model.md`, `OPS_CORE` (`in`, `nin`), `NULL_EQ`, `NULL_NE`.
+- **Problem:** `in` "matches when the field value equals one of the values in the list", but it is not said whether `in [null]` follows `NULL_EQ` (matches an absent field) like `eq null`. D11 only lists `eq null` as an exception.
+- **Interpretation:** `in [v1, ..., vn]` is the disjunction of `eq v1`, ..., `eq vn`; with `null` in the list, it also matches an absent field and a path without candidates (same as MongoDB `$in: [null]`). `nin` is still the exact complement of `in`.
+- **Proposal:** say in the table of section 1.4 that `in` is equivalent to `or` of `eq` over the list.
+- **Status:** resolved by the spec on 2026-11-27 (table 1.4: `in [a, b]` is equivalent to `eq a` or `eq b`; `nin` is the exact complement). No change.
+
+## S23 Empty GeoJSON geometries, `bbox` and foreign members
+
+- **File and rule:** `01-query-model.md`, `GEO_GEOJSON`.
+- **Problem:** RFC 7946 allows empty coordinate arrays ("null" geometry, section 3.1), a `GeometryCollection` without geometries, the `bbox` member and foreign members. The spec does not say whether such operands are accepted, or how translators treat members that the source does not know.
+- **Interpretation:** error `GEO_GEOJSON`: coordinates and `geometries` must have at least one element; the geometry object can only have `type` and `coordinates` (or `geometries`); `bbox` and foreign members are rejected. The winding order of rings is not checked (the RFC asks parsers not to reject).
+- **Proposal:** define the subset of GeoJSON accepted as an operand.
+- **Status:** resolved by the spec on 2026-11-27 (`GEO_GEOJSON_MEMBERS`: `bbox` and foreign members are accepted and ignored; empty coordinates and a `GeometryCollection` without geometries fail). Change: the core stopped rejecting `bbox` and foreign members (kept in the operand, never read).
+
+## S24 Repeated `NOT` in the SQL syntax
+
+- **File and rule:** `03-sql-syntax.md`, grammar 3.1 (`not-expr`), `SQL_REJECT`.
+- **Problem:** `not-expr = [ "NOT" ] primary` allows a single `NOT`, and `primary` is not `not-expr`; so `NOT NOT a = 1` does not match the grammar, although anyone who knows SQL expects it to match. Table 3.2 only says that `NOT` becomes `not`.
+- **Interpretation:** the grammar applies to the letter: `NOT NOT a = 1` is `SQL_REJECT`; `NOT (NOT a = 1)` is accepted.
+- **Proposal:** decide between `not-expr = "NOT" not-expr / primary` (chains of `NOT`, which then count toward the depth limit) and leaving the rule as it is, with an example.
+- **Status:** resolved by the spec on 2026-11-27 (`not-expr = "NOT" not-expr / primary`). Change: `NOT NOT a = 1` is accepted; each `NOT` counts toward the built-in depth ceiling (D20).
+
+## S25 Decimal equality (`$numberDecimal`)
+
+- **File and rule:** `01-query-model.md`, `OPS_CORE` (`eq`, `ne`, `in`, `nin`, ranges), `NO_COERCION`; ECSON types (BSON tag `$numberDecimal`).
+- **Problem:** the spec does not define the equality of `$numberDecimal` values. PostgreSQL compares `numeric` by value (`1.0 = 1.00`), while the core evaluator treats the tag as an unknown value and compares the raw text (`"1.0"` differs from `"1.00"`). Ranges (`gt`, `lt`, ...) with a decimal operand are also not defined: the core does not order unknown tags.
+- **Interpretation:** the PostgreSQL translator uses numeric equality on columns mapped as `decimal`; the core rejects ranges with a decimal operand (not orderable, `NO_COERCION`). The difference from the evaluator (raw text) is recorded as a known divergence (D26).
+- **Proposal:** define the comparison of decimals by value in the spec (numeric equality and order, `1.0 = 1.00`) and make the core evaluator follow it.
+- **Status:** resolved by the spec on 2026-11-27 (`EQUALITY_DECIMAL`: equality and order by numeric value, only between decimals). Change: the evaluator compares `$numberDecimal` by value (type `decimal`, D38), in equality and ranges; an operand with text that is not an exact Decimal128 fails with `JSON_OPERANDS_ECSON`; PostgreSQL translates ranges on a `decimal` column; the divergence of D26 is over.
+
+## S26 Hand built model operand outside the ECSON model
+
+- **File and rule:** `02-json-syntax.md`, `JSON_OPERANDS_ECSON`; ECSON `5.5` (`OUT_OF_MODEL_JSON`, `OUT_OF_MODEL_REPORT`).
+- **Problem:** the rule requires operands to be decoded ECSON values, which covers the JSON syntax (client input). For a model built in code, the spec does not say what happens with an operand that ECSON still accepts to write, but only with loss: since ECSON `c94d306`, `encode` treats a function, an instance of an untagged class and a symbol like `JSON.stringify` (a function becomes `null`, `{ a: fn }` becomes `{}`) instead of failing. Serializing the model (`toModelJson`) would silently replace the operand with another one (`eq null` matches absent ones, NULL_EQ).
+- **Interpretation:** `toModelJson` with the default codec fails with `JSON_OPERANDS_ECSON` (category `operand`) on any value outside the model (D34). With a caller codec, its policy applies.
+- **Proposal:** the UnQuery spec should declare that an operand value outside the ECSON model is a `JSON_OPERANDS_ECSON` error also on model serialization, not only on reading.
+- **Status:** resolved by the spec on 2026-11-27 (`02-json-syntax.md`, new rule `JSON_OPERANDS_IN_MODEL`: an operand that ECSON would serialize with loss makes the filter fail on evaluation, on translation and on conversion to another representation, such as the JSON form of the model; it never becomes `null` and is never omitted). The error code changed from `JSON_OPERANDS_ECSON` to `JSON_OPERANDS_IN_MODEL` (category `operand`, D35). Changes: `checkCondition`, called by the evaluator and by the three translators, checks the operand against the central ECSON model before the operator rules (before, evaluation compared a function by identity and the translators failed with `NO_COERCION`); `toModelJson` also fails with a caller codec, which no longer follows the `JSON.stringify` policy (types and classes registered in it count as part of the model). `condition()` still does not check, so as not to refuse extension types coming from a parser's codec. Vectors: `conformance/vectors/{core,mongodb,postgres,notion}/operands-in-model.json` (62 cases), with the new operations `evaluateModel`, `toModelJson` and `translate*Model` and the descriptions `host` and `toJSON` of the common format.
+
+## S27 Array unwrapping after an index
+
+- **File and rule:** `01-query-model.md`, `PATH_ARRAYS`, `PATH_INDEX`.
+- **Problem:** `PATH_ARRAYS` unwraps when "a segment resolves to an array and has no index". In `a[0].b`, if `a[0]` is itself an array, it is not said whether `b` is looked up in the elements of `a[0]`.
+- **Interpretation:** no: the segment `a[0]` has an index, so the element is used as is; an array there does not have the field `b` (absent). An index followed by another index (`m[1][0]`) selects inside the array. At the end of the path, `PATH_ARRAY_VALUE` applies normally (`a[0]` `eq 1` matches `{ "a": [[1, 2]] }`).
+- **Proposal:** say in `PATH_ARRAYS` that unwrapping only happens on a segment without an index, never after an index.
+- **Status:** resolved by the spec on 2026-11-27 (`9f20f67`, `PATH_ARRAYS`: a segment with an index uses the element as is). No change in behavior; vectors cite `PATH_ARRAYS`.
+
+## S28 Index size
+
+- **File and rule:** `01-query-model.md`, grammar `index`.
+- **Problem:** the grammar does not limit the digits of `[n]`.
+- **Interpretation:** an index above 2^53 - 1 fails with `PATH_DOT_NOTATION` (it would not be represented exactly).
+- **Proposal:** none; record.
+
+## S29 Ranges with `Duration`, `ZonedDateTime` and `NaN`
+
+- **File and rule:** `01-query-model.md`, `ORDER_TYPES`.
+- **Problem:** `ORDER_TYPES` lists `$duration` and `$zoneddatetime` as orderable, but does not say the order. `Temporal.Duration.compare` fails without a reference date when there are years, months or weeks (they have no fixed duration). The rule also lists types, not values: `NaN` (number or decimal) and an invalid date have no place in an order.
+- **Interpretation:** `ZonedDateTime` is ordered by the instant (date, time and offset of the text; time zone and calendar do not change the order; equality still requires the same time zone and calendar). `Duration` is ordered by the duration, with a 24 hour day (as `Temporal.Duration.compare` without `relativeTo`); a duration with years, months or weeks is not orderable and fails with `ORDER_TYPES` as an operand (and does not match as a value). `NaN` and an invalid date as a range operand fail with `ORDER_TYPES`. The translators have no column or form for `ZonedDateTime` and `Duration` and fail with `NO_COERCION`.
+- **Proposal:** say the order of `$duration` (without calendar units or with a reference date) and of `$zoneddatetime`, and whether `NaN` is a valid operand.
+- **Status:** resolved by the spec on 2026-11-27 (`9f20f67`, new rule `ORDER_TEMPORAL`). No change in behavior; vectors cite `ORDER_TEMPORAL` and the failure is still `ORDER_TYPES`, as the rule asks.
+
+## S30 `undefined` as an operand and as an element
+
+- **File and rule:** `01-query-model.md`, `NULL_UNDEFINED`, `NULL_EQ`.
+- **Problem:** `NULL_UNDEFINED` treats the field value `undefined` as absent, but does not say what `eq` with an `undefined` operand does, nor an `undefined` element inside an array (plain JSON writes it as `null`).
+- **Interpretation:** `eq undefined` means "the field is absent" (it matches when no candidate is present, or when an array holds `undefined`), and `ne undefined` is the complement; `in` with `undefined` in the list follows the same. An `undefined` element in an array counts as `null` for `eq null` (same result in ECSON and in plain JSON). The translators fail with `NO_COERCION` for an `undefined` operand (they have no bound form).
+- **Proposal:** say in section 1.3 what applies to the operand and to elements.
+- **Status:** resolved by the spec on 2026-11-27 (`9f20f67`, new rule `NULL_UNDEFINED_OPERAND`). No change in behavior; vectors cite the rule. Revised on 2026-11-30 (`NULL_UNDEFINED_IN_OPERAND`, `NULL_UNDEFINED_ELEMENT`): `undefined` inside an operand makes the filter fail, except as an element of the `in`/`nin` list, and `eq undefined` no longer matches an array that holds `undefined`; see D42 and S35 to S37.
+
+## S31 `PATH_ARRAY_EMPTY` and complements
+
+- **File and rule:** `01-query-model.md`, `PATH_ARRAY_EMPTY`, `NULL_NE`.
+- **Problem:** `PATH_ARRAY_EMPTY` says that, in a path that goes through an empty array, only `@exists false` and `@eq null` match and "other conditions do not match"; `NULL_NE` says `ne` matches where `eq` does not.
+- **Interpretation:** complements (`ne`, `nin`, `not`, `nor`) follow `NULL_NE`: `a.b` `ne 1` matches `{ "a": [] }`. "Other conditions" are the positive ones (non null `eq`, ranges, `like`, `in` without `null`, `exists true`, sets).
+- **Proposal:** say "other conditions, except complements, MUST NOT match".
+- **Status:** resolved by the spec on 2026-11-27 (`9f20f67`, `PATH_ARRAY_EMPTY`: complements follow `NULL_NE`). No change in behavior.
+
+## S32 Forms of the `@elemMatch` operand
+
+- **File and rule:** `01-query-model.md`, `ELEM_MATCH`.
+- **Problem:** the rule decides the form by the keys (all with `@`: conditions on the element; otherwise, a filter). It does not say what to do with `@and`, `@or` and `@nor` in an operation with only `@` keys, with the operand `{}`, or with an element that is itself an array in the document form.
+- **Interpretation:** only `@` keys is the value form, an object of operators like the field ones: `@not` applies, and `@and`, `@or`, `@nor` fail with `OPS_UNSUPPORTED_FAIL` (to combine, use the document form with a field key). `{}` is the value form without conditions: it matches every non empty array. In the document form, an element that is not an object (scalar, `null` or array) has no fields: all paths are absent and the array is not unwrapped. An operand that is not an object fails with `ELEM_MATCH` (category `syntax`).
+- **Proposal:** say it in section 1.5.2.
+- **Status:** resolved by the spec on 2026-11-27 (`9f20f67`, new rule `ELEM_MATCH_FORMS`). Change: `@and`, `@or` and `@nor` in the value form (also inside `@not`) and an operand that is not an object fail with the code `ELEM_MATCH_FORMS` (category `syntax`; before `OPS_UNSUPPORTED_FAIL` and `ELEM_MATCH`); a model operand that is not a filter also fails (category `operand`).
+
+## S33 Regex flags with no effect on matching
+
+- **File and rule:** `01-query-model.md`, `REGEX_DIALECT`.
+- **Problem:** the rule says to fail when the source "does not express a flag". The ECMAScript flags `g`, `y` and `d` do not change whether a string matches in an isolated test (the evaluator already ignores them, D14).
+- **Interpretation:** the translators ignore `d`, `g` and `y`; MongoDB translates `i`, `m` and `s` to the `$regex` options and fails with `u` and `v`; PostgreSQL translates `i` to `~*` and fails with `m`, `s`, `u` and `v` (`~` has no options without changing the pattern). Failure: `REGEX_DIALECT`, category `translation`. A pattern that is invalid in the source dialect only fails at the source, on execution.
+- **Proposal:** say which flags matter.
+- **Status:** resolved by the spec on 2026-11-27 (`9f20f67`, `REGEX_DIALECT`: `d`, `g` and `y` are ignored). No change in behavior; new vectors in MongoDB and PostgreSQL. Revised on 2026-11-30 (`REGEX_FLAGS`): `y` anchors the match to the start of the string, and MongoDB and PostgreSQL fail with it (`REGEX_UNSUPPORTED_FAIL`); see D42.
+
+## S34 `Decimal128` from `@ecson/bson` as an operand
+
+- **File and rule:** `01-query-model.md`, `EQUALITY_DECIMAL`; `02-json-syntax.md`, `JSON_OPERANDS_IN_MODEL`.
+- **Problem:** with the `@ecson/bson` codec in the parser (`ParseOptions.ecson`), `{"$numberDecimal": "1.0"}` becomes a `Decimal128` instance. The evaluator and the translators check the operand against the central ECSON model (D35), where this instance is an object of an untagged class, so the filter fails with `JSON_OPERANDS_IN_MODEL`. Only the unknown tag of the default codec reaches the `decimal` type (D38).
+- **Interpretation:** it stays as it is (coordinator decision): decimals work with the default codec; with the `@ecson/bson` codec, they fail explicitly, never silently.
+- **Proposal:** decide how implementations without a codec recognize official extension types (for example, the core knowing `Decimal128` from `@ecson/bson`, or the evaluator and translators accepting a codec).
+
+## S35 `eq undefined` on a path that crosses an array
+
+- **File and rule:** `01-query-model.md`, `NULL_UNDEFINED_OPERAND`, `PATH_ARRAYS`.
+- **Problem:** `eq undefined` "MUST match exactly the documents where the field is missing", and `PATH_ARRAYS` says the condition matches if the value found in at least one element matches. In `{ "items": [{ "price": 1 }, {}] }`, does `items.price` with `eq undefined` match through the second element (`PATH_ARRAYS`) or not match, because the field exists in the first?
+- **Interpretation:** it stays as it was (S30): `eq undefined` matches only when no candidate is present (the example gives `false`), while `eq null` gives `true`. Only the evaluator decides; MongoDB and PostgreSQL fail with `NO_COERCION` for an `undefined` operand.
+- **Proposal:** say whether `eq undefined` follows `PATH_ARRAYS` (like `eq null`) or applies to the whole path.
+- **Status:** resolved by the spec on 2026-11-30 (`37a7626`, `NULL_UNDEFINED_OPERAND`: it follows `PATH_ARRAYS`, like `eq null`). Change: the evaluator matches when the field is missing in at least one element (or the path goes through an empty array); PostgreSQL translates `eq undefined` (before `NO_COERCION`); MongoDB translates a one segment path to `$exists: false` and fails on a longer path (`PROVIDER_EXACT_OR_FAIL`). See D45.
+
+## S36 `undefined` inside a `Set` or `Map` operand
+
+- **File and rule:** `01-query-model.md`, `NULL_UNDEFINED_IN_OPERAND`.
+- **Problem:** the rule talks about an "array or object operand". A `$set` or `$map` with `undefined` inside is neither an array nor a plain object.
+- **Interpretation:** only arrays and plain objects (at any depth, one inside the other) are checked; `new Set([undefined])` is still valid and is compared as is.
+- **Proposal:** say whether `$set` and `$map` count as "array or object operand".
+- **Status:** resolved by the spec on 2026-11-30 (`37a7626`, `NULL_UNDEFINED_IN_OPERAND` applies to `$set` and `$map`). Change: `undefined` inside a `Set` or as a key or value of an operand `Map` makes the filter fail. See D45.
+
+## S37 `undefined` member inside a compared value
+
+- **File and rule:** `01-query-model.md`, `NULL_UNDEFINED`, `NULL_UNDEFINED_ELEMENT`, `EQUALITY_VALUES`.
+- **Problem:** `NULL_UNDEFINED` talks about "a field whose value is `undefined`"; it does not say whether an `undefined` member inside an object of the document counts as absent when the whole object is compared with `eq`. `{ "a": { "b": 1, "c": undefined } }` with `a` `eq { "b": 1 }`: plain JSON would write `{ "b": 1 }` and would match.
+- **Interpretation:** it counts as absent (same result in ECSON and in plain JSON, as the Rationale says): object equality ignores `undefined` members, in the evaluator and in PostgreSQL. An `undefined` element is `null` (`NULL_UNDEFINED_ELEMENT`) also inside nested arrays.
+- **Proposal:** extend `NULL_UNDEFINED` to members of compared values, or say the opposite.
+- **Status:** resolved by the spec on 2026-11-30 (`37a7626`, `EQUALITY_VALUES`: an `undefined` member counts as absent). Already implemented (D42); no change.
+
+## S38 What "empty coordinates" means in `GEO_GEOJSON_EMPTY`
+
+- **File and rule:** `01-query-model.md`, `GEO_GEOJSON_EMPTY`.
+- **Problem:** `{ "type": "Polygon", "coordinates": [[]] }` has an empty ring, but `coordinates` is not empty.
+- **Interpretation:** `GEO_GEOJSON_EMPTY` applies when `coordinates` is `[]` or when the `GeometryCollection` has no geometries (or has an empty geometry); `[[]]` is invalid GeoJSON (the ring needs 4 positions) and fails with `GEO_GEOJSON`.
+- **Proposal:** say whether empty parts (ring, line) also count as an empty geometry.
+- **Status:** resolved by the spec on 2026-11-30 (`37a7626`, `GEO_GEOJSON_EMPTY`: only empty `coordinates`; a line with fewer than 2 positions and a ring with fewer than 4 are `GEO_GEOJSON`). Already implemented (D43); no change.
