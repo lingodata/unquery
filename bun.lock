@@ -4,6 +4,7 @@
     "": {
       "name": "unquery-monorepo",
       "devDependencies": {
+        "@ecson/core": "^0.1.0",
         "@electric-sql/pglite": "^0.5.16",
         "@types/node": "^24",
         "typescript": "^7.0.2",
@@ -12,6 +13,9 @@
     "packages/core": {
       "name": "@unquery/core",
       "version": "0.1.0",
+      "dependencies": {
+        "@ecson/core": "^0.1.0",
+      },
     },
     "packages/mongodb": {
       "name": "@unquery/mongodb",
@@ -31,11 +35,14 @@
       "name": "@unquery/postgres",
       "version": "0.1.0",
       "dependencies": {
+        "@ecson/core": "^0.1.0",
         "@unquery/core": "workspace:^",
       },
     },
   },
   "packages": {
+    "@ecson/core": ["@ecson/core@0.1.0", "", {}, "sha512-wuCCzMKdFa8PX8bpSfEIRwSOjbREH8FDS9Doa/W2vlk+AwEMJE1ubVYbnpzXzmZTU6OZb6MCDet5pkHZOkWJZA=="],
+
     "@electric-sql/pglite": ["@electric-sql/pglite@0.5.16", "", {}, "sha512-Nj8KcIsJL748W408U2N8q4+9IlONdpRIU8MJypIAAINMJ5nqKyqpX7Mgg/5XKkXiAib3AoZGR6hnJFlrlLBrcg=="],
 
     "@types/node": ["@types/node@24.19.2", "", { "dependencies": { "undici-types": ">=7.24.0 <7.24.7" } }, "sha512-93d49wCWJkCyN87MxLpNN6KXPCwFw7bVUg79mGUV1OS40JGWwVCr8n61DXCSqz7CV6/VfPkb7xec7uP2M+QHWQ=="],
