@@ -1,44 +1,44 @@
-# Sessão de 2026-11-27: regra `JSON_OPERANDS_IN_MODEL`
+# Session of 2026-11-27: rule `JSON_OPERANDS_IN_MODEL`
 
-Branch `json-operands-in-model` (a partir de `main` `39d829c`). Sem push e sem alteração da pasta `spec/`.
+Branch `json-operands-in-model` (from `main` `39d829c`). No push and no change to the `spec/` folder.
 
-## Objetivo
+## Goal
 
-Cumprir a regra nova da spec (`02-json-syntax.md`, commit `39d829c`): operando que o ECSON serializaria com perda (fora do modelo, como uma função) faz o filtro falhar na avaliação, na tradução e na conversão para outra representação (como a forma JSON do modelo), e nunca vira `null` nem é omitido. Resolve S26.
+Implement the new spec rule (`02-json-syntax.md`, commit `39d829c`): an operand that ECSON would serialize with loss (outside the model, such as a function) makes the filter fail on evaluation, on translation and on conversion to another representation (such as the model's JSON form), and it never becomes `null` and is never omitted. Resolves S26.
 
-## O que foi feito
+## What was done
 
-1. `packages/core/src/operand.ts`: `assertInModel(valor, caminho?)` confere o operando com o codec central estrito (relatório `onOutOfModel` do ECSON que interrompe na primeira entrada) e falha com `UnQueryError("JSON_OPERANDS_IN_MODEL", "operand")`, com o caminho do campo e a posição dentro do operando na mensagem. `encodeOperand(valor, codec)` com codec do chamador codifica uma vez e percorre o valor junto com a árvore: tipos e classes registrados no codec contam como modelo; o resto segue o modelo central.
-2. `packages/core/src/model.ts`: `checkCondition` (chamado pelo avaliador e pelos três tradutores) passa a conferir o operando no modelo, depois do caminho e do operador e antes das regras do operador. `condition()` continua sem conferir (D35).
-3. `packages/core/src/model-json.ts`: `toModelJson` falha com `JSON_OPERANDS_IN_MODEL` e o caminho do campo, também com codec do chamador (que antes seguia a política do `JSON.stringify`, D34).
-4. Testes unitários: núcleo (`operand`, `model-json`, `evaluate`, `json`) e tradutores (MongoDB, PostgreSQL com caminho de documento e coluna tipada, Notion).
-5. Conformidade: operações `evaluateModel`, `toModelJson`, `translateMongoModel`, `translatePostgresModel` e `translateNotionModel` (modelo com operandos em descrição de valor); descrições `host` (13 nomes da seção 4.1 do formato comum) e `toJSON` no executor; 62 vetores em `conformance/vectors/{core,mongodb,postgres,notion}/operands-in-model.json`; `conformance/README.md` e `COVERAGE.md` atualizados.
-6. Documentação: D35 em `docs/decisions.md` (D34 aponta para ela), S26 marcado como resolvido em `docs/spec-issues.md`, `packages/core/README.md`.
+1. `packages/core/src/operand.ts`: `assertInModel(value, path?)` checks the operand with the strict central codec (ECSON `onOutOfModel` report that stops at the first entry) and fails with `UnQueryError("JSON_OPERANDS_IN_MODEL", "operand")`, with the field path and the position inside the operand in the message. `encodeOperand(value, codec)` with a caller codec encodes once and walks the value together with the tree: types and classes registered in the codec count as model; the rest follows the central model.
+2. `packages/core/src/model.ts`: `checkCondition` (called by the evaluator and by the three translators) now checks the operand against the model, after the path and the operator and before the operator rules. `condition()` still does not check (D35).
+3. `packages/core/src/model-json.ts`: `toModelJson` fails with `JSON_OPERANDS_IN_MODEL` and the field path, also with a caller codec (which before followed the `JSON.stringify` policy, D34).
+4. Unit tests: core (`operand`, `model-json`, `evaluate`, `json`) and translators (MongoDB, PostgreSQL with document path and typed column, Notion).
+5. Conformance: operations `evaluateModel`, `toModelJson`, `translateMongoModel`, `translatePostgresModel` and `translateNotionModel` (model with operands in value description); `host` descriptions (13 names from section 4.1 of the common format) and `toJSON` in the runner; 62 vectors in `conformance/vectors/{core,mongodb,postgres,notion}/operands-in-model.json`; `conformance/README.md` and `COVERAGE.md` updated.
+6. Documentation: D35 in `docs/decisions.md` (D34 points to it), S26 marked as resolved in `docs/spec-issues.md`, `packages/core/README.md`.
 
-## Decisões
+## Decisions
 
-- Código de erro: `JSON_OPERANDS_IN_MODEL` (o `code` do `UnQueryError` é sempre o código da regra, D09), categoria `operand`. Valor que o ECSON não serializa de jeito nenhum (circular, símbolo bem conhecido, mais de 1000 níveis) continua com `JSON_OPERANDS_ECSON`, porque não é serialização com perda.
-- A conferência fica em `checkCondition` e em `toModelJson`, não em `condition()`: o construtor não conhece o codec de um analisador, que pode entregar tipos de extensão que são objetos de classe. A regra pede falha ao avaliar, traduzir ou converter.
-- Avaliador e tradutores não recebem codec: usam o modelo central. Um valor de extensão que é objeto de classe falha neles com `JSON_OPERANDS_IN_MODEL`; antes já não funcionava (identidade no avaliador, `NO_COERCION` nos tradutores).
-- Codec do chamador em `toModelJson`: nó escrito com etiqueta que não é central conta como modelo; etiqueta central não basta (objeto cujo `toJSON` devolve `Date`).
+- Error code: `JSON_OPERANDS_IN_MODEL` (the `code` of `UnQueryError` is always the rule code, D09), category `operand`. A value that ECSON cannot serialize at all (circular, well-known symbol, more than 1000 levels) keeps `JSON_OPERANDS_ECSON`, because it is not a lossy serialization.
+- The check stays in `checkCondition` and in `toModelJson`, not in `condition()`: the constructor does not know the codec of a parser, which can deliver extension types that are class objects. The rule asks for failure on evaluating, translating or converting.
+- The evaluator and the translators do not receive a codec: they use the central model. An extension value that is a class object fails in them with `JSON_OPERANDS_IN_MODEL`; before, it did not work either (identity in the evaluator, `NO_COERCION` in the translators).
+- Caller codec in `toModelJson`: a node written with a tag that is not central counts as model; a central tag is not enough (an object whose `toJSON` returns `Date`).
 
-## Resultados
+## Results
 
-- `bun run typecheck`: sem erros.
-- `bun run test:node`: 1427 testes, 1424 passam, 0 falham, 3 pulados (integrações opcionais com MongoDB e PostgreSQL reais). Antes: 1351.
-- `bun run test:bun`: 23 de 23 arquivos; 1424 passam, 0 falham, 3 pulados.
-- `bun run conformance`: 956 testes, 956 passam (antes 892).
-- `bun run coverage`: 42 regras; 33 cobertas, 0 só pulados, 0 sem vetor, 5 não testáveis, 4 opcionais não suportadas. `JSON_OPERANDS_IN_MODEL`: 62 casos (core 37, mongodb 8, postgres 9, notion 8).
-- `bun run test:temporal`: 334 de 334.
-- Teste de mutação manual: desligar a conferência em `checkCondition` faz 46 vetores falharem.
+- `bun run typecheck`: no errors.
+- `bun run test:node`: 1427 tests, 1424 pass, 0 fail, 3 skipped (optional integrations with real MongoDB and PostgreSQL). Before: 1351.
+- `bun run test:bun`: 23 of 23 files; 1424 pass, 0 fail, 3 skipped.
+- `bun run conformance`: 956 tests, 956 pass (before 892).
+- `bun run coverage`: 42 rules; 33 covered, 0 only skipped, 0 without a vector, 5 not testable, 4 optional unsupported. `JSON_OPERANDS_IN_MODEL`: 62 cases (core 37, mongodb 8, postgres 9, notion 8).
+- `bun run test:temporal`: 334 of 334.
+- Manual mutation test: turning off the check in `checkCondition` makes 46 vectors fail.
 
-## Aprendizados
+## Learnings
 
-- O formato comum de vetores já tinha a linguagem para valores fora do modelo (`host`, seção 4.1); faltava só uma forma de entrada que não passasse pela sintaxe JSON. Operações sobre o modelo resolvem isso sem mudar o formato.
-- Percorrer valor e árvore lado a lado evita codificar cada subárvore de novo para perguntar se o codec do chamador a reconhece (a primeira versão levava 6,6 s num operando de 3000 níveis; a final, 4 ms).
+- The common vector format already had the language for values outside the model (`host`, section 4.1); what was missing was an input form that does not go through the JSON syntax. Operations on the model solve this without changing the format.
+- Walking the value and the tree side by side avoids encoding each subtree again to ask whether the caller codec recognizes it (the first version took 6.6 s on a 3000-level operand; the final one, 4 ms).
 
-## Lacunas e pendências
+## Gaps and pending items
 
-- O caso do codec do chamador não é expressável por vetor (o formato não descreve codecs nem tipos de aplicação); fica nos testes unitários.
-- O que o `serialize` de um tipo do chamador faz com o conteúdo do valor é responsabilidade desse tipo.
-- Integração no `main` (rebase e remoção do worktree) fica com quem coordena.
+- The caller codec case cannot be expressed as a vector (the format does not describe codecs or application types); it stays in the unit tests.
+- What the `serialize` of a caller type does with the content of the value is the responsibility of that type.
+- Integration into `main` (rebase and worktree removal) is left to the coordinator.
