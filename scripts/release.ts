@@ -9,6 +9,7 @@
 //   bun scripts/release.ts prepare [--packages a,b]                  (CI) limits the workspace to the installable packages
 //   bun scripts/release.ts verify  [--packages a,b] [--all]          build, typecheck, tests, conformance (--all: local)
 //   bun scripts/release.ts publish [--packages a,b] [--dry-run]      (CI) bun pm pack, checks, npm publish
+//       the packed package.json has no source condition (customConditions of tsconfig.base.json): it points at src/
 //
 // A package can be installed when its dependencies on the other repos are already on npm. Packages that cannot
 // (and the ones that depend on them) are left out of the workspace for the run; asking to publish one of them fails.
@@ -26,10 +27,14 @@ const LOCAL_SPEC = /^(workspace|file|link|portal):/;
 type Manifest = {
   name: string;
   version?: string;
+  exports?: Exports;
+  types?: string;
+  main?: string;
   workspaces?: string[];
   scripts?: Record<string, string>;
   release?: { verify?: string[]; verifyPartial?: string[] };
 } & Partial<Record<(typeof DEP_KEYS)[number], Record<string, string>>>;
+type Exports = string | null | Exports[] | { [key: string]: Exports };
 type Pkg = { name: string; dir: string; path: string; manifest: Manifest };
 
 const readJson = (path: string): Manifest => JSON.parse(readFileSync(path, 'utf8'));
@@ -212,8 +217,24 @@ function verify(p: ReturnType<typeof plan>) {
   for (const script of release.verifyPartial ?? []) run('bun', ['run', script]);
 }
 
-function checkTarball(pkg: Pkg, tarball: string) {
+// Export map without the source condition, at any depth.
+function withoutCondition(exports: Exports, condition: string): Exports {
+  if (Array.isArray(exports)) return exports.map((e) => withoutCondition(e, condition));
+  if (exports === null || typeof exports !== 'object') return exports;
+  return Object.fromEntries(Object.entries(exports).filter(([key]) => key !== condition).map(([key, value]) => [key, withoutCondition(value, condition)]));
+}
+
+// Every file an export map points at, with the conditions that lead to it.
+function exportTargets(exports: Exports | undefined, at = 'exports'): { at: string; target: string }[] {
+  if (typeof exports === 'string') return [{ at, target: exports }];
+  if (Array.isArray(exports)) return exports.flatMap((e, i) => exportTargets(e, `${at}[${i}]`));
+  if (exports === null || exports === undefined) return [];
+  return Object.entries(exports).flatMap(([key, value]) => exportTargets(value, `${at}["${key}"]`));
+}
+
+function checkTarball(pkg: Pkg, tarball: string, condition: string) {
   const manifest = JSON.parse(capture('tar', ['-xzOf', tarball, 'package/package.json']).out) as Manifest;
+  if (exportTargets(manifest.exports).some((e) => e.at.includes(`"${condition}"`))) fail(`${pkg.name}: packed exports still have the ${condition} condition`);
   const local = depsOf(manifest).filter((d) => LOCAL_SPEC.test(d.spec));
   if (local.length > 0) fail(`${pkg.name}: packed package.json still has ${local.map((d) => `${d.name}@${d.spec}`).join(', ')}`);
   if (manifest.version !== pkg.manifest.version) fail(`${pkg.name}: packed version ${manifest.version}`);
@@ -222,6 +243,15 @@ function checkTarball(pkg: Pkg, tarball: string) {
   if (extra.length > 0) fail(`${pkg.name}: unexpected files in the tarball: ${extra.join(', ')}`);
   for (const required of ['dist/index.js', 'dist/index.d.ts', 'README.md', 'LICENSE']) {
     if (!files.includes(required)) fail(`${pkg.name}: ${required} missing from the tarball`);
+  }
+  // Every file the manifest points at is in the tarball, and the types are the declarations in dist/.
+  const targets = [...exportTargets(manifest.exports), ...(manifest.types ? [{ at: 'types', target: manifest.types }] : []), ...(manifest.main ? [{ at: 'main', target: manifest.main }] : [])];
+  for (const { at, target } of targets) {
+    const file = target.replace(/^\.\//, '');
+    if (!files.includes(file)) fail(`${pkg.name}: ${at} points at ${target}, which is not in the tarball`);
+    if ((at === 'types' || at.endsWith('["types"]')) && !/^dist\/.+\.d\.ts$/.test(file)) {
+      fail(`${pkg.name}: ${at} points at ${target}, not at a declaration in dist/`);
+    }
   }
 }
 
@@ -234,14 +264,24 @@ function npmAtLeast(min: string) {
 
 function publish(p: ReturnType<typeof plan>, dryRun: boolean) {
   npmAtLeast('11.5.1');
+  const condition = sourceCondition();
   const out = mkdtempSync(join(tmpdir(), 'release-'));
   for (const pkg of p.publish) {
     const cwd = join(ROOT, pkg.dir);
     if (!existsSync(join(cwd, 'dist/index.js'))) fail(`${pkg.name}: dist/ not built (run verify first)`);
-    run('bun', ['pm', 'pack', '--destination', out, '--quiet'], cwd);
+    // The source condition is only for development (tests, typecheck, link-local): pack a manifest without it.
+    const original = readFileSync(pkg.path, 'utf8');
+    try {
+      const manifest = readJson(pkg.path);
+      if (manifest.exports !== undefined) manifest.exports = withoutCondition(manifest.exports, condition);
+      writeJson(pkg.path, manifest);
+      run('bun', ['pm', 'pack', '--destination', out, '--quiet'], cwd);
+    } finally {
+      writeFileSync(pkg.path, original);
+    }
     const tarball = join(out, `${pkg.name.slice(1).replace('/', '-')}-${pkg.manifest.version}.tgz`);
     if (!existsSync(tarball)) fail(`${pkg.name}: tarball not found at ${tarball}`);
-    checkTarball(pkg, tarball);
+    checkTarball(pkg, tarball, condition);
     const flags = ['--access', 'public'];
     if (process.env.PROVENANCE === 'true') flags.push('--provenance');
     if (dryRun) flags.push('--dry-run');
