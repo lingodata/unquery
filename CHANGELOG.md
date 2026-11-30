@@ -24,3 +24,4 @@
 - S35 a S38 resolvidos pela spec: `eq undefined` segue a regra de arrays como `eq null` (avaliador; PostgreSQL passa a traduzir; MongoDB traduz caminho de um segmento como `$exists: false` e falha nos mais longos) e `undefined` dentro de `$set`/`$map` de operando falha. 21 vetores novos, integração conferida no MongoDB 8 e no PostgreSQL 17. Resumo em [`docs/changelog/2026-11-30-s35-s38.md`](docs/changelog/2026-11-30-s35-s38.md).
 - 2026-11-30: código e specs sob Apache 2.0 (antes, código em MIT), copyright 2026 Gustavo Gondim
 - 2026-11-30: nome da família como LingoData
+- [Preparação da primeira publicação no npm](docs/changelog/2026-11-30-npm.md): versão 0.1.0, metadados, `@ecson/core` pelo npm, condição `@unquery/source`, vetor do zero negativo, `bun run link-local`, workflow `release.yml` (token ou trusted publishing)
