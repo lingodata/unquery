@@ -10,7 +10,7 @@
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true,
     "noUncheckedIndexedAccess": true,
-    "customConditions": ["source"],
+    "customConditions": ["@unquery/source"],
     "skipLibCheck": true
   }
 }

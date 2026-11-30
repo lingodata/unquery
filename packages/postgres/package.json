@@ -1,18 +1,51 @@
 {
   "name": "@unquery/postgres",
-  "version": "0.0.0",
+  "version": "0.1.0",
+  "description": "UnQuery reference implementation: translator to parameterized PostgreSQL WHERE fragments",
+  "keywords": [
+    "unquery",
+    "postgres",
+    "postgresql",
+    "sql",
+    "jsonb",
+    "filter",
+    "lingodata"
+  ],
+  "homepage": "https://lingodata.3gr.am/unquery/",
+  "bugs": {
+    "url": "https://github.com/lingodata/unquery/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lingodata/unquery.git",
+    "directory": "packages/postgres"
+  },
   "license": "Apache-2.0",
+  "author": "Gustavo Gondim",
   "type": "module",
+  "sideEffects": false,
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "source": "./src/index.ts",
+      "@unquery/source": "./src/index.ts",
       "default": "./dist/index.js"
-    }
+    },
+    "./package.json": "./package.json"
   },
-  "files": ["dist", "LICENSE"],
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "dependencies": {
-    "@ecson/core": "file:/Users/ggondim/repos/lingodata/.worktrees/ecson-core-c94d306/packages/core",
-    "@unquery/core": "0.0.0"
+    "@ecson/core": "^0.1.0",
+    "@unquery/core": "workspace:^"
   }
 }

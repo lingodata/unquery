@@ -10,16 +10,16 @@
     "node": ">=24"
   },
   "scripts": {
-    "test:node": "node --conditions=source --test \"packages/*/test/**/*.test.ts\" \"conformance/runner/**/*.test.ts\"",
+    "test:node": "node --conditions=@unquery/source --test \"packages/*/test/**/*.test.ts\" \"conformance/runner/**/*.test.ts\"",
     "test:bun": "bun scripts/test-bun.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "build": "tsc -b packages/*/tsconfig.build.json",
-    "conformance": "node --conditions=source --test \"conformance/runner/**/*.test.ts\"",
-    "coverage": "node --conditions=source conformance/runner/coverage.ts",
-    "test:temporal": "node --harmony-temporal --conditions=source --test \"packages/core/test/**/*.test.ts\""
+    "conformance": "node --conditions=@unquery/source --test \"conformance/runner/**/*.test.ts\"",
+    "coverage": "node --conditions=@unquery/source conformance/runner/coverage.ts",
+    "test:temporal": "node --harmony-temporal --conditions=@unquery/source --test \"packages/core/test/**/*.test.ts\""
   },
   "devDependencies": {
-    "@ecson/core": "file:/Users/ggondim/repos/lingodata/.worktrees/ecson-core-c94d306/packages/core",
+    "@ecson/core": "^0.1.0",
     "@electric-sql/pglite": "^0.5.16",
     "@types/node": "^24",
     "typescript": "^7.0.2"

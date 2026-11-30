@@ -29,7 +29,7 @@ for (const dir of dirs) {
   }
   for (const file of files.sort()) {
     total++;
-    const result = spawnSync(process.execPath, ["test", "--conditions=source", `./${dir}/${file}`], { cwd: root, stdio: "inherit" });
+    const result = spawnSync(process.execPath, ["test", "--conditions=@unquery/source", `./${dir}/${file}`], { cwd: root, stdio: "inherit" });
     if (result.status !== 0) {
       failed++;
       console.error(`FAILED: ${dir}/${file}`);
