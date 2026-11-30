@@ -16,12 +16,23 @@
     "build": "tsc -b packages/*/tsconfig.build.json",
     "conformance": "node --conditions=@unquery/source --test \"conformance/runner/**/*.test.ts\"",
     "coverage": "node --conditions=@unquery/source conformance/runner/coverage.ts",
-    "test:temporal": "node --harmony-temporal --conditions=@unquery/source --test \"packages/core/test/**/*.test.ts\""
+    "test:temporal": "node --harmony-temporal --conditions=@unquery/source --test \"packages/core/test/**/*.test.ts\"",
+    "link-local": "sh scripts/link-local.sh",
+    "verify": "bun scripts/release.ts verify"
   },
   "devDependencies": {
     "@ecson/core": "^0.1.0",
     "@electric-sql/pglite": "^0.5.16",
     "@types/node": "^24",
     "typescript": "^7.0.2"
+  },
+  "release": {
+    "verify": [
+      "build",
+      "typecheck",
+      "test:node",
+      "test:bun",
+      "conformance"
+    ]
   }
 }
