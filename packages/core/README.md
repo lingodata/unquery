@@ -6,13 +6,12 @@ Analogia: o núcleo é o tradutor simultâneo que entende as três línguas de e
 
 ## Instalação
 
-O pacote ainda não foi publicado. Dentro do monorepo ele é um pacote do workspace:
-
-```json
-{ "dependencies": { "@unquery/core": "0.0.0" } }
+```sh
+npm install @unquery/core
+# ou: bun add @unquery/core
 ```
 
-Rode `npm install` na raiz do repositório. Requer Node 24 ou superior (também roda em Bun). O pacote depende de `@ecson/core` para ler e escrever operandos tipados.
+Somente ESM, requer Node 24 ou superior (também roda em Bun). O pacote traz o `@ecson/core` como dependência, para ler e escrever operandos tipados. As declarações de tipo usam `URLSearchParams`: em TypeScript, inclua `"dom"` em `lib` ou `@types/node` (a maioria dos projetos já tem um dos dois).
 
 ## Uso
 

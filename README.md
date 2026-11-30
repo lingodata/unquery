@@ -14,7 +14,7 @@ O UnQuery é uma linguagem de filtros que pode ser escrita de três formas (JSON
 
 ## Pacotes
 
-Nenhum pacote foi publicado ainda; todos estão em `0.0.0` e funcionam como pacotes do workspace.
+Os pacotes estão publicados no npm (versão 0.1.0, ESM, Node >= 24): `npm install @unquery/core` (ou `bun add @unquery/core`), mais o tradutor desejado.
 
 - `@unquery/core` ([README](packages/core/README.md)): o modelo de filtro, os analisadores das três sintaxes (`parseJsonFilter`, `parseSqlFilter`, `parseQueryString`), o avaliador em memória (`evaluate`), os limites de segurança, os erros (`UnQueryError`) e a declaração de conformidade.
 - `@unquery/mongodb` ([README](packages/mongodb/README.md)): traduz o modelo para um filtro do MongoDB em Extended JSON v2 canônico (`toMongoFilter`).
@@ -80,6 +80,8 @@ Cada README de pacote tem os exemplos completos, as opções e a lista de erros.
 Na raiz do repositório (Node 24 ou superior; Bun 1.2.19 para `test:bun`):
 
 - `bun install`: instala as dependências do workspace.
+- `bun run verify`: build, typecheck, testes e conformidade.
+- `bun run link-local`: desenvolvimento entre repositórios (veja abaixo).
 - `bun run test:node`: todos os testes com `node --test` (pacotes e executor de vetores).
 - `bun run test:bun`: os mesmos testes no Bun, um arquivo por processo (ver abaixo).
 - `bun run test:temporal`: testes do núcleo em Node com `--harmony-temporal`, para exercitar os ramos com `Temporal` nativo.
@@ -92,7 +94,15 @@ Os testes de integração com servidores reais de MongoDB (`UNQUERY_MONGODB_URL`
 
 ## Como o `@ecson/core` é consumido
 
-Os operandos do UnQuery são valores ECSON (números, `$bigint`, `$date`, `$instant`, tipos Temporal e assim por diante), lidos e escritos pelo `@ecson/core` (D21). Como o ECSON ainda não foi publicado, a dependência aponta para uma cópia congelada e já compilada, por caminho local (`file:`), declarada em `packages/core/package.json` e em `devDependencies` do `package.json` da raiz. `bun install` copia essa pasta para `node_modules`; uma nova cópia exige rodar `bun install` outra vez. Quando o ECSON for publicado, basta trocar o valor por uma versão do npm nos dois arquivos e repetir os comandos acima (procedimento completo em D29, `docs/decisions.md`).
+Os operandos do UnQuery são valores ECSON (números, `$bigint`, `$date`, `$instant`, tipos Temporal e assim por diante), lidos e escritos pelo `@ecson/core` (D21). Ele é uma dependência do npm (`^0.1.0`), declarada em `packages/core/package.json` e em `devDependencies` do `package.json` da raiz.
+
+Até os pacotes estarem no npm, e para testar mudanças entre repositórios, o `bun install` não resolve os pacotes dos outros repositórios LingoData. Use `bun run link-local` (`scripts/link-local.sh`): ele instala as dependências do registro, liga por links simbólicos os pacotes dos outros repositórios a partir de cópias vizinhas e os compila. O UnQuery precisa do ECSON, por padrão em `../ecson`; o caminho pode ser trocado com a variável `ECSON_DIR` (`ESTYPE_DIR` e `UNQUERY_DIR` valem para os demais repositórios). O `package.json` e o `bun.lock` não mudam, e um `bun install` posterior desfaz os links.
+
+Para desenvolver no repositório, os pacotes têm a condição personalizada `@unquery/source`, que aponta para `src/` e só funciona dentro deste monorepo (o `src/` não vai para o pacote npm).
+
+## Versões e publicação
+
+`bun scripts/release.ts set-version <versão>` muda a versão de todos os pacotes. A publicação é feita pelo workflow do GitHub Actions `.github/workflows/release.yml` (veja `docs/changelog/`).
 
 ## Bun 1.2.19
 

@@ -6,13 +6,12 @@ Analogia: o `@unquery/core` entrega a ata da reunião; este pacote a reescreve n
 
 ## Instalação
 
-O pacote ainda não foi publicado. Dentro do monorepo ele é um pacote do workspace:
-
-```json
-{ "dependencies": { "@unquery/core": "0.0.0", "@unquery/mongodb": "0.0.0" } }
+```sh
+npm install @unquery/core @unquery/mongodb
+# ou: bun add @unquery/core @unquery/mongodb
 ```
 
-Requer Node 24 ou superior (também roda em Bun). O driver `mongodb` não é dependência deste pacote.
+Somente ESM, requer Node 24 ou superior (também roda em Bun). O driver `mongodb` não é dependência deste pacote.
 
 ## Uso
 
@@ -56,7 +55,7 @@ A saída é Extended JSON v2 canônico, não o filtro "nativo" do driver: númer
 - Direto: string, booleano e `null`. Número inteiro de 32 bits: `$numberInt`; qualquer outro número: `$numberDouble` (inclusive `Infinity`, `-Infinity`, `NaN` e `-0.0`). Arrays e objetos, recursivamente.
 - `Date`: `{ "$date": { "$numberLong": "<ms desde a época>" } }`. `Date` inválida falha (`NO_COERCION`).
 - `bigint`: `{ "$numberLong": "<decimal>" }` se couber em inteiro de 64 bits com sinal; fora disso falha (`NO_COERCION`).
-- Etiquetas ECSON desconhecidas (como `UnknownTag`, enquanto `@ecson/bson` não existe): `$oid` com 24 caracteres hexadecimais vira `{ "$oid": "<minúsculas>" }` e `$numberDecimal` com valor string vira `{ "$numberDecimal": valor }`. Qualquer outra etiqueta, ou valor malformado, falha (`NO_COERCION`).
+- Etiquetas ECSON desconhecidas (como `UnknownTag`, enquanto o UnQuery não usa o `@ecson/bson`): `$oid` com 24 caracteres hexadecimais vira `{ "$oid": "<minúsculas>" }` e `$numberDecimal` com valor string vira `{ "$numberDecimal": valor }`. Qualquer outra etiqueta, ou valor malformado, falha (`NO_COERCION`).
 - Sem mapeamento de armazenamento, e portanto falham com `NO_COERCION`: tipos Temporal (nativos ou `OpaqueTemporal`), `Set`, `Map`, bytes, `RegExp` e símbolos (e `undefined` fora dos casos acima).
 - Objeto com mais de uma chave, em qualquer nível, falha (`OPS_CORE`, S15). Chave de objeto começando com `$` ou contendo `.` falha (`OPS_CORE`).
 

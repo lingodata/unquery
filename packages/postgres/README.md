@@ -4,13 +4,12 @@ Tradutor do UnQuery para PostgreSQL: recebe o modelo de filtro do `@unquery/core
 
 ## Instalação
 
-O pacote ainda não foi publicado. Dentro do monorepo ele é um pacote do workspace:
-
-```json
-{ "dependencies": { "@unquery/core": "0.0.0", "@unquery/postgres": "0.0.0" } }
+```sh
+npm install @unquery/core @unquery/postgres
+# ou: bun add @unquery/core @unquery/postgres
 ```
 
-Requer Node 24 ou superior (também roda em Bun). Nenhum driver é dependência deste pacote: use `pg`, `postgres.js`, PGlite ou o que preferir, desde que aceite `$n`.
+Somente ESM, requer Node 24 ou superior (também roda em Bun). O `@ecson/core` vem junto como dependência. Nenhum driver é dependência deste pacote: use `pg`, `postgres.js`, PGlite ou o que preferir, desde que aceite `$n`.
 
 ## Uso
 

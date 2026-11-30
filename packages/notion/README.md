@@ -4,13 +4,12 @@ Tradutor do UnQuery para o Notion: recebe o modelo de filtro do `@unquery/core` 
 
 ## Instalação
 
-O pacote ainda não foi publicado. Dentro do monorepo ele é um pacote do workspace:
-
-```json
-{ "dependencies": { "@unquery/core": "0.0.0", "@unquery/notion": "0.0.0" } }
+```sh
+npm install @unquery/core @unquery/notion
+# ou: bun add @unquery/core @unquery/notion
 ```
 
-Requer Node 24 ou superior (também roda em Bun). Nenhuma biblioteca do Notion é dependência deste pacote.
+Somente ESM, requer Node 24 ou superior (também roda em Bun). Nenhuma biblioteca do Notion é dependência deste pacote.
 
 ## Uso
 
