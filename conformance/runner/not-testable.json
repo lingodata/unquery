@@ -1,0 +1,15 @@
+{
+  "notTestable": {
+    "CONFORMANCE_DECLARE": "the declaration is an exported constant, checked by a unit test (packages/core/test/api.test.ts), not observable through the vector operations",
+    "MEDIA_TYPES": "protocol labeling: media types are used by protocols that carry filters, not by the parsers or translators",
+    "MODEL_TRANSLATE": "structural: every API goes through the filter model; the model is the only input translators accept, so there is no behavior a vector could observe separately",
+    "SQL_NO_PASSTHROUGH": "structural: translators accept only Filter objects; there is no API that forwards text",
+    "SPEC_SEMVER": "a requirement on how the specification itself is versioned, not on implementations"
+  },
+  "unsupported": {
+    "GEO_FIELD": "Geospatial set not supported (D15): operands are validated (GEO_GEOJSON), evaluation fails with OPS_UNSUPPORTED_FAIL",
+    "GEO_OPERATORS": "Geospatial set not supported (D15)",
+    "GEO_NEAR_NO_SORT": "Geospatial set not supported (D15)",
+    "GEO_DISTANCE": "Geospatial set not supported (D15)"
+  }
+}

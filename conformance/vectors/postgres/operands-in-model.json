@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "spec": "unquery",
+  "specVersion": "0.1.0",
+  "title": "PostgreSQL translator: operands outside the ECSON model fail (JSON_OPERANDS_IN_MODEL)",
+  "cases": [
+    {"name": "a function operand fails, never translated as null", "rule": "JSON_OPERANDS_IN_MODEL", "op": "translatePostgresModel", "input": {"path": ["a"], "op": "eq", "operand": {"type": "host", "name": "function"}}, "options": {"fields": {"a": {"column": "a", "type": "string"}}}, "error": {"rule": "JSON_OPERANDS_IN_MODEL", "category": "operand"}, "note": "null: eq would match the missing field"},
+    {"name": "a function operand on a jsonb document path fails", "rule": "JSON_OPERANDS_IN_MODEL", "op": "translatePostgresModel", "input": {"path": ["doc", "a"], "op": "eq", "operand": {"type": "host", "name": "function"}}, "error": {"rule": "JSON_OPERANDS_IN_MODEL", "category": "operand"}},
+    {"name": "a function member of an object operand fails, never omitted", "rule": "JSON_OPERANDS_IN_MODEL", "op": "translatePostgresModel", "input": {"path": ["a"], "op": "eq", "operand": {"type": "object", "value": {"k": {"type": "host", "name": "function"}, "b": 1}}}, "options": {"fields": {"a": {"column": "a", "type": "string"}}}, "error": {"rule": "JSON_OPERANDS_IN_MODEL", "category": "operand"}},
+    {"name": "a function in an in list fails", "rule": "JSON_OPERANDS_IN_MODEL", "op": "translatePostgresModel", "input": {"path": ["a"], "op": "in", "operand": ["x", {"type": "host", "name": "function"}]}, "options": {"fields": {"a": {"column": "a", "type": "string"}}}, "error": {"rule": "JSON_OPERANDS_IN_MODEL", "category": "operand"}},
+    {"name": "a class instance fails", "rule": "JSON_OPERANDS_IN_MODEL", "op": "translatePostgresModel", "input": {"path": ["a"], "op": "eq", "operand": {"type": "host", "name": "class-instance"}}, "options": {"fields": {"a": {"column": "a", "type": "string"}}}, "error": {"rule": "JSON_OPERANDS_IN_MODEL", "category": "operand"}},
+    {"name": "an object with a symbol key fails", "rule": "JSON_OPERANDS_IN_MODEL", "op": "translatePostgresModel", "input": {"path": ["a"], "op": "eq", "operand": {"type": "host", "name": "symbol-key-object"}}, "options": {"fields": {"a": {"column": "a", "type": "string"}}}, "error": {"rule": "JSON_OPERANDS_IN_MODEL", "category": "operand"}},
+    {"name": "a boxed primitive fails", "rule": "JSON_OPERANDS_IN_MODEL", "op": "translatePostgresModel", "input": {"path": ["a"], "op": "ne", "operand": {"type": "host", "name": "boxed-string"}}, "options": {"fields": {"a": {"column": "a", "type": "string"}}}, "error": {"rule": "JSON_OPERANDS_IN_MODEL", "category": "operand"}},
+    {"name": "a function in a nested branch fails", "rule": "JSON_OPERANDS_IN_MODEL", "op": "translatePostgresModel", "input": {"or": [{"path": ["a"], "op": "eq", "operand": "x"}, {"not": {"path": ["a"], "op": "eq", "operand": [{"type": "host", "name": "function"}]}}]}, "options": {"fields": {"a": {"column": "a", "type": "string"}}}, "error": {"rule": "JSON_OPERANDS_IN_MODEL", "category": "operand"}},
+    {"name": "an operand in the model is translated", "rule": "JSON_OPERANDS_IN_MODEL", "op": "translatePostgresModel", "input": {"path": ["a"], "op": "eq", "operand": "x"}, "options": {"fields": {"a": {"column": "a", "type": "string"}}}, "expect": {"text": "COALESCE(\"a\" COLLATE \"C\" = $1::text, false)", "params": ["x"]}}
+  ]
+}

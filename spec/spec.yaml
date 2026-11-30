@@ -1,0 +1,6 @@
+name: unquery
+title: "UnQuery: Universal Query String Filter Specification"
+version: 0.1.0
+status: draft
+license: Apache-2.0
+family: lingodata

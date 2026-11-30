@@ -1,0 +1,237 @@
+// In-memory evaluator: the oracle for conformance vectors and translators (D10, D11, D13, D14, D15).
+import type { Path, PathElement } from "./path.ts";
+import { LIKE_ANY, LIKE_ONE, likeTokens } from "./like.ts";
+import { assertSupported, checkCondition, CORE_OPERATORS, OPERATOR_SETS, type Condition, type Filter, type Operator } from "./model.ts";
+import { assertBuiltinDepth } from "./options.ts";
+import { compareValues, isPlainObject, MISSING, valuesEqual } from "./values.ts";
+
+export { MISSING } from "./values.ts";
+
+/** D15: Core + Array + Regex; the Geospatial set is not implemented. */
+export const evaluatorOperators: ReadonlySet<Operator> = new Set<Operator>([...CORE_OPERATORS, ...OPERATOR_SETS.Array, ...OPERATOR_SETS.Regex]);
+
+// NULL_UNDEFINED: a field whose value is `undefined` is missing.
+const present = (value: unknown): unknown => (value === undefined ? MISSING : value);
+
+// NULL_UNDEFINED_ELEMENT: an `undefined` element of an array of the document is `null`.
+const asElement = (value: unknown): unknown => (value === undefined ? null : value);
+
+// `unwrap`: whether an array reached here may be unwrapped. PATH_ARRAYS: a segment without an index
+// unwraps one level; after an index the element is used as it is (S27).
+function resolve(value: unknown, path: Path, index: number, out: unknown[], unwrap: boolean): void {
+  if (index === path.length) {
+    out.push(present(value));
+    return;
+  }
+  const element = path[index] as PathElement;
+  if (typeof element === "number") {
+    // PATH_INDEX: the element at that position of an array; anything else is missing.
+    if (Array.isArray(value) && element < value.length) resolve(asElement(value[element]), path, index + 1, out, false);
+    else out.push(MISSING);
+    return;
+  }
+  if (isPlainObject(value)) {
+    // Own keys only: "constructor", "__proto__" and numeric names are ordinary fields (D10, PATH_NUMERIC_SEGMENT).
+    if (Object.hasOwn(value, element)) resolve(present(value[element]), path, index + 1, out, true);
+    else out.push(MISSING);
+    return;
+  }
+  if (unwrap && Array.isArray(value)) {
+    // PATH_ARRAYS, D10: unwrap one level; non-object elements (nested arrays too) are MISSING;
+    // an empty array yields no candidates (PATH_ARRAY_EMPTY).
+    for (const item of value) {
+      if (isPlainObject(item)) resolve(item, path, index, out, false);
+      else out.push(MISSING);
+    }
+    return;
+  }
+  out.push(MISSING);
+}
+
+/**
+ * Values reached by `path` in `doc` (D10, D36); `MISSING` marks absence; an empty array yields no
+ * candidates. `element`: `doc` is an element of an array, under elemMatch (D37), and an element that
+ * is itself an array has no fields (it is not unwrapped).
+ */
+export function candidates(doc: unknown, path: Path, element = false): unknown[] {
+  const out: unknown[] = [];
+  resolve(doc, path, 0, out, !element);
+  return out;
+}
+
+type Matcher = (doc: unknown) => boolean;
+type Predicate = (value: unknown) => boolean;
+
+// D11, PATH_ARRAY_VALUE: a candidate matches if its whole value matches or, for an array, one element (one level) does.
+// MISSING never matches here; the null cases are handled by `eqNullMatches` (NULL_RANGE for ranges).
+function candidateMatches(value: unknown, predicate: Predicate): boolean {
+  if (value === MISSING) return false;
+  if (predicate(value)) return true;
+  return Array.isArray(value) && value.some((e) => predicate(asElement(e)));
+}
+
+// NULL_EQ, PATH_ARRAY_EMPTY, D11: no candidates (path through an empty array), a MISSING candidate, a null
+// candidate or an array candidate holding null or undefined (NULL_UNDEFINED; plain JSON writes it as null).
+function eqNullMatches(list: readonly unknown[]): boolean {
+  return list.length === 0 || list.some((v) => v === MISSING || candidateMatches(v, (x) => x === null || x === undefined));
+}
+
+// NULL_UNDEFINED_OPERAND, S30, S35: a field is `undefined` exactly when it is missing, so `eq undefined`
+// matches like `eq null` without the null values (PATH_ARRAYS): no candidate (empty array) or a MISSING
+// candidate; never `null` nor an array holding `undefined`.
+function eqUndefinedMatches(list: readonly unknown[]): boolean {
+  return list.length === 0 || list.some((v) => v === MISSING);
+}
+
+// OPS_CORE, D11: `in` is the disjunction of `eq` over its list, so `in [null]` follows NULL_EQ.
+function inMatches(list: readonly unknown[], operand: readonly unknown[]): boolean {
+  if (operand.some((v) => v === null) && eqNullMatches(list)) return true;
+  if (operand.some((v) => v === undefined) && eqUndefinedMatches(list)) return true;
+  return list.some((c) => candidateMatches(c, (x) => operand.some((v) => valuesEqual(x, v))));
+}
+
+// D13: `%` any sequence, `_` one code point, `\` escapes (LIKE_ESCAPE, tokens from likeTokens);
+// whole string; case-sensitive. No regular expression, so no catastrophic backtracking: greedy
+// two-pointer scan that, on a mismatch, resumes after the last `%`; O(text * pattern) worst case.
+function likeMatches(text: readonly number[], pattern: readonly number[]): boolean {
+  let t = 0;
+  let p = 0;
+  let star = -1;
+  let mark = 0;
+  while (t < text.length) {
+    const c = pattern[p];
+    if (c === LIKE_ANY) {
+      star = p++;
+      mark = t;
+    } else if (p < pattern.length && (c === LIKE_ONE || c === text[t])) {
+      p++;
+      t++;
+    } else if (star >= 0) {
+      p = star + 1;
+      t = ++mark;
+    } else {
+      return false;
+    }
+  }
+  while (pattern[p] === LIKE_ANY) p++;
+  return p === pattern.length;
+}
+
+const codePoints = (s: string): number[] => Array.from(s, (c) => c.codePointAt(0) as number);
+
+// D14, REGEX_FLAGS: string operands compile without flags; a RegExp keeps its flags minus d and g. With
+// y, the match starts at the beginning of the string: `lastIndex` goes back to 0 before each test.
+function toRegExp(operand: unknown): (text: string) => boolean {
+  if (!(operand instanceof RegExp)) {
+    const re = new RegExp(operand as string);
+    return (text) => re.test(text);
+  }
+  const re = new RegExp(operand.source, operand.flags.replace(/[dg]/g, ""));
+  return (text) => {
+    re.lastIndex = 0;
+    return re.test(text);
+  };
+}
+
+// `element`: the condition is part of an elemMatch operand (D37), already validated, and the document
+// is an array element.
+function compileCondition(c: Condition, element = false): Matcher {
+  if (!element) checkCondition(c);
+  const { path, op, operand } = c;
+  const on = (test: (list: unknown[]) => boolean): Matcher => (doc) => test(candidates(doc, path, element));
+  const any = (predicate: Predicate): Matcher => on((list) => list.some((v) => candidateMatches(v, predicate)));
+  // NULL_RANGE, NO_COERCION: values of another type (null included) are not comparable and never match.
+  const range = (accept: (order: number) => boolean): Matcher =>
+    any((x) => {
+      const order = compareValues(x, operand);
+      return order !== undefined && accept(order);
+    });
+  switch (op) {
+    case "eq":
+      if (operand === null) return on(eqNullMatches);
+      return operand === undefined ? on(eqUndefinedMatches) : any((x) => valuesEqual(x, operand));
+    case "ne": {
+      // NULL_NE, D11: exact complement of eq.
+      const eq = compileCondition({ ...c, op: "eq" }, element);
+      return (doc) => !eq(doc);
+    }
+    case "in":
+      return on((list) => inMatches(list, operand as unknown[]));
+    case "nin":
+      return on((list) => !inMatches(list, operand as unknown[]));
+    case "gt":
+      return range((r) => r > 0);
+    case "gte":
+      return range((r) => r >= 0);
+    case "lt":
+      return range((r) => r < 0);
+    case "lte":
+      return range((r) => r <= 0);
+    case "exists":
+      // NULL_EXISTS, D11: present means some candidate is not MISSING (null counts as present).
+      return operand === true ? on((list) => list.some((v) => v !== MISSING)) : on((list) => !list.some((v) => v !== MISSING));
+    case "like": {
+      const pattern = likeTokens(operand as string) as number[];
+      return any((x) => typeof x === "string" && likeMatches(codePoints(x), pattern));
+    }
+    case "regex": {
+      const test = toRegExp(operand);
+      return any((x) => typeof x === "string" && test(x));
+    }
+    case "all": {
+      // ARRAY_SET_ARRAYS_ONLY: only an array candidate, by its own elements (no nested arrays).
+      const values = operand as unknown[];
+      return on((list) => list.some((v) => Array.isArray(v) && values.every((w) => v.some((e) => valuesEqual(asElement(e), w)))));
+    }
+    case "size":
+      // ARRAY_SET_ARRAYS_ONLY: counts the candidate array itself; nested arrays are not counted.
+      return on((list) => list.some((v) => Array.isArray(v) && v.length === operand));
+    case "elemMatch": {
+      // ELEM_MATCH, ARRAY_SET_ARRAYS_ONLY, D37: an array candidate with one element that matches the
+      // whole operand, with the element as the document (an empty path is the element itself).
+      const inner = compile(operand as Filter, true);
+      return on((list) => list.some((v) => Array.isArray(v) && v.some((e) => inner(asElement(e)))));
+    }
+    default:
+      // Unreachable after assertSupported; kept so a gap never silently matches (OPS_UNSUPPORTED_FAIL).
+      throw new TypeError(`operator "${op}" has no evaluator`);
+  }
+}
+
+function compile(filter: Filter, element = false): Matcher {
+  const sub = (f: Filter): Matcher => compile(f, element);
+  switch (filter.type) {
+    case "condition":
+      return compileCondition(filter, element);
+    case "not": {
+      const inner = sub(filter.filter);
+      return (doc) => !inner(doc);
+    }
+    case "and": {
+      const parts = filter.filters.map(sub);
+      return (doc) => parts.every((m) => m(doc));
+    }
+    case "or": {
+      const parts = filter.filters.map(sub);
+      return (doc) => parts.some((m) => m(doc));
+    }
+    case "nor": {
+      const parts = filter.filters.map(sub);
+      return (doc) => !parts.some((m) => m(doc));
+    }
+    default:
+      throw new TypeError(`unknown filter node type "${String((filter as { type?: unknown }).type)}"`);
+  }
+}
+
+/** Compiles `filter` once (support check, like/regex compilation) into a document predicate. */
+export function createMatcher(filter: Filter): (doc: unknown) => boolean {
+  assertBuiltinDepth(filter); // M2: iterative, before the recursive walks below
+  assertSupported(filter, evaluatorOperators, "the in-memory evaluator");
+  return compile(filter);
+}
+
+/** Evaluates `filter` against one document. */
+export function evaluate(filter: Filter, doc: unknown): boolean {
+  return createMatcher(filter)(doc);
+}
