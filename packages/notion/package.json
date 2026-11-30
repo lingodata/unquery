@@ -1,6 +1,6 @@
 {
   "name": "@unquery/notion",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "UnQuery reference implementation: translator to Notion data source query filters",
   "keywords": [
     "unquery",
