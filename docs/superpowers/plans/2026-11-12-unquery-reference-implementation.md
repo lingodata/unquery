@@ -508,6 +508,6 @@ test("evaluator compares ECSON dates and bigints", () => { assert.ok(evaluate(C(
 
 ### Task 13: Documentation, final coverage and hand-off
 
-**Files:** root `README.md` (Portuguese: packages, conformance per package, commands, ECSON consumption), `conformance/COVERAGE.md` (regenerated), `docs/changelog/2026-11-12-implementacao-de-referencia.md` (session summary: events, decisions, learnings, gaps, next steps), `CHANGELOG.md` (link to the summary).
+**Files:** root `README.md` (Portuguese: packages, conformance per package, commands, ECSON consumption), `conformance/COVERAGE.md` (regenerated), `docs/changelog/2026-11-12-reference-implementation.md` (session summary: events, decisions, learnings, gaps, next steps), `CHANGELOG.md` (link to the summary).
 
 **Acceptance:** `npm run test:node`, `npm run test:bun`, `npm run typecheck`, `npm run build`, `npm run coverage` pass; the coverage report has no `missing` rule; the branch is rebased on `main` and left unmerged.

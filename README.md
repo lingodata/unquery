@@ -112,7 +112,7 @@ A versão do Bun desta máquina é 1.2.19. Nela, o `node:test` descarta resultad
 
 - `docs/decisions.md`: decisões da implementação (`D01` a `D33`), citadas no código e nos testes.
 - `docs/spec-issues.md`: lacunas e ambiguidades da spec (`S01` a `S33`), cada uma com a interpretação adotada e, quando a spec já decidiu, o status "resolvido pela spec". A spec em si não foi alterada.
-- `docs/changelog/2026-11-13-implementacao-de-referencia.md`: resumo da sessão de implementação, com aprendizados, lacunas e próximos passos.
+- `docs/changelog/2026-11-13-reference-implementation.md`: resumo da sessão de implementação, com aprendizados, lacunas e próximos passos.
 
 ## Licenças
 
