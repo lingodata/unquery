@@ -18,7 +18,7 @@
     "coverage": "node --conditions=@unquery/source conformance/runner/coverage.ts",
     "test:temporal": "node --harmony-temporal --conditions=@unquery/source --test \"packages/core/test/**/*.test.ts\"",
     "link-local": "sh scripts/link-local.sh",
-    "verify": "bun scripts/release.ts verify"
+    "verify": "bun scripts/release.ts verify --all"
   },
   "devDependencies": {
     "@ecson/core": "^0.1.0",

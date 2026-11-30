@@ -7,7 +7,7 @@
 //       other LingoData repos from sibling checkouts (ECSON_DIR, ESTYPE_DIR, UNQUERY_DIR; default ../<repo>)
 //   bun scripts/release.ts plan    [--packages a,b] [--tag vX.Y.Z]   (CI) what to publish and what can be installed
 //   bun scripts/release.ts prepare [--packages a,b]                  (CI) limits the workspace to the installable packages
-//   bun scripts/release.ts verify  [--packages a,b]                  (CI) build, typecheck, tests, conformance
+//   bun scripts/release.ts verify  [--packages a,b] [--all]          build, typecheck, tests, conformance (--all: local)
 //   bun scripts/release.ts publish [--packages a,b] [--dry-run]      (CI) bun pm pack, checks, npm publish
 //
 // A package can be installed when its dependencies on the other repos are already on npm. Packages that cannot
@@ -357,7 +357,8 @@ function main() {
       prepare(plan({ packages: values.packages }));
       break;
     case 'verify':
-      verify(plan({ packages: values.packages }));
+      // --all (bun run verify): every package, no npm lookup, for local development and link-local.
+      verify(flags.has('all') ? { full: true, installable: PKGS, excluded: [], publish: [], skipped: [] } : plan({ packages: values.packages }));
       break;
     case 'publish':
       publish(plan({ packages: values.packages }), flags.has('dry-run'));
