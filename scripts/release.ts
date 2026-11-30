@@ -141,7 +141,9 @@ function plan(opts: { packages?: string; tag?: string }) {
     const viaLocal = depsOf(p.manifest).find((d) => blocked.has(d.name) && d.name !== p.name);
     if (!blocked.has(p.name) && viaLocal) blocked.set(p.name, `depends on ${viaLocal.name}, which is left out`);
   }
-  const wanted = requested(opts.packages);
+  // An explicit list must be publishable as a whole; without one (tag push), publish what can be installed.
+  const explicit = (opts.packages ?? '').trim() !== '';
+  const wanted = requested(opts.packages).filter((p) => explicit || !blocked.has(p.name));
   const refused = wanted.filter((p) => blocked.has(p.name));
   if (refused.length > 0) fail(refused.map((p) => `cannot publish ${p.name}: ${blocked.get(p.name)}`).join('\n'));
   if (opts.tag) {
@@ -163,7 +165,10 @@ function plan(opts: { packages?: string; tag?: string }) {
 function printPlan(p: ReturnType<typeof plan>) {
   const names = (list: Pkg[]) => list.map((x) => `${x.name}@${x.manifest.version}`).join(' ') || '(none)';
   console.log(`installable: ${p.installable.map((x) => x.name).join(' ')}`);
-  for (const e of p.excluded) console.log(`left out:    ${e.name} (${e.why})`);
+  for (const e of p.excluded) {
+    console.log(`left out:    ${e.name} (${e.why})`);
+    if (process.env.GITHUB_ACTIONS) console.log(`::warning::${e.name} left out: ${e.why}; publish it in a later run`);
+  }
   console.log(`publish:     ${names(p.publish)}`);
   console.log(`skip:        ${names(p.skipped)} (already on npm)`);
   if (process.env.GITHUB_OUTPUT) {
