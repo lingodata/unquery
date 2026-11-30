@@ -11,7 +11,7 @@
     {"name": "above int32 is $numberDouble", "rule": "OPS_CORE", "op": "translateMongo", "input": {"a": 2147483648}, "expect": {"a": {"$eq": {"$numberDouble": "2147483648"}}}},
     {"name": "2^40 is $numberDouble", "rule": "OPS_CORE", "op": "translateMongo", "input": {"a": 1099511627776}, "expect": {"a": {"$eq": {"$numberDouble": "1099511627776"}}}},
     {"name": "fraction is $numberDouble", "rule": "OPS_CORE", "op": "translateMongo", "input": {"a": 1.5}, "expect": {"a": {"$eq": {"$numberDouble": "1.5"}}}},
-    {"name": "negative zero is $numberDouble -0.0", "rule": "OPS_CORE", "op": "translateMongo", "input": {"a": -0.0}, "expect": {"a": {"$eq": {"$numberDouble": "-0.0"}}}},
+    {"name": "negative zero is $numberDouble -0.0", "rule": "OPS_CORE", "op": "translateMongo", "input": {"a": {"$number": "-0"}}, "expect": {"a": {"$eq": {"$numberDouble": "-0.0"}}}},
     {"name": "string operand is direct", "rule": "OPS_CORE", "op": "translateMongo", "input": {"a": "x"}, "expect": {"a": {"$eq": "x"}}},
     {"name": "boolean operand is direct", "rule": "OPS_CORE", "op": "translateMongo", "input": {"a": true}, "expect": {"a": {"$eq": true}}},
     {"name": "explicit eq", "rule": "OPS_CORE", "op": "translateMongo", "input": {"a": {"@eq": "x"}}, "expect": {"a": {"$eq": "x"}}},
