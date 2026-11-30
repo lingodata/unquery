@@ -34,7 +34,7 @@
 
 ## Amendments after the ECSON notice (2026-11-12, coordinator)
 
-`@ecson/core` is stable (lingodata/ecson commit `b10ef6b`), consumed as `"@ecson/core": "file:/Users/ggondim/repos/lingodata/.worktrees/ecson-core-32d7af2/packages/core"` (frozen, prebuilt copy). The common vector format is `/Users/ggondim/repos/lingodata/.worktrees/ecson-core-32d7af2/conformance/README.md`. Execution order becomes 1, 2, 3, **11**, 4, 5, 6, 7, 8, 9, 10, 13; Task 12 is folded into Tasks 8, 9 and 10. Rules for every task from here on:
+`@ecson/core` is stable (lingodata/ecson commit `b10ef6b`), consumed as `"@ecson/core": "file:~/repos/lingodata/.worktrees/ecson-core-32d7af2/packages/core"` (frozen, prebuilt copy). The common vector format is `~/repos/lingodata/.worktrees/ecson-core-32d7af2/conformance/README.md`. Execution order becomes 1, 2, 3, **11**, 4, 5, 6, 7, 8, 9, 10, 13; Task 12 is folded into Tasks 8, 9 and 10. Rules for every task from here on:
 
 - Vectors follow the common format: files `conformance/vectors/<target>/*.json` with `{ "format": 1, "spec": "unquery", "specVersion": "0.1.0", "title", "cases" }`; cases `{ name, rule, op, input, expect | error: { rule, category }, options?, requires?, note? }`. `error.rule` is compared with `UnQueryError.code`; UnQuery categories are those of D09.
 - UnQuery operations (`op`): `parsePath`, `parseJson`, `parseSql`, `parseQueryString`, `evaluate`, `translateMongo`, `translatePostgres`, `translateNotion`. JSON filters, SQL texts and query strings are the input as written (typed operands as ECSON trees, since that is the syntax under test). Expected models use the D06 shape with `operand` written in the host value description language of the common format (section 4); `evaluate` documents are host value descriptions; translator outputs are plain JSON.
@@ -466,7 +466,7 @@ If Task 10 is done and no notice has arrived, the controller ends the turn with 
 
 **Files:**
 - Modify: root `package.json` (scripts: `test:bun` = `bun test --conditions=source packages conformance/runner`; keep `test:node`), delete `package-lock.json`, add `bun.lock` (`bun install`)
-- Modify: `packages/core/package.json` (dependency `"@ecson/core": "file:/Users/ggondim/repos/lingodata/.worktrees/ecson-core-32d7af2/packages/core"`)
+- Modify: `packages/core/package.json` (dependency `"@ecson/core": "file:~/repos/lingodata/.worktrees/ecson-core-32d7af2/packages/core"`)
 - Create: `packages/core/src/operand.ts` (Task 4 consumes it instead of creating it)
 - Modify: `packages/core/src/values.ts`, `packages/core/src/evaluate.ts` (only if `typeOf` dispatch needs it), `packages/core/src/index.ts`
 - Create: `packages/core/src/temporal-order.ts` (ordering of opaque Temporal strings)
