@@ -115,6 +115,7 @@ Format: file, rule, problem, adopted interpretation, proposal.
 - **Interpretation:** the translator emits native comparisons and documents the assumption that each field stores a single ECSON numeric type. A guard with `$type` is not exact on arrays (the type and the value can come from different elements).
 - **Proposal:** the note "For providers" can cite this difference.
 - **Status:** resolved by the spec on 2026-11-27 (note "For providers" in section 1.3 cites the numeric family of MongoDB and says to document the assumption or check the type). No change: the translator documents the assumption.
+- **Deferred:** 2026-12-01 (D48): only the MongoDB translator was concerned; it left the repository and returns with the CRUD API providers.
 
 ## S15 MongoDB compares documents by key order
 
@@ -123,6 +124,7 @@ Format: file, rule, problem, adopted interpretation, proposal.
 - **Interpretation:** an operand with an object of more than one key fails in the MongoDB translator.
 - **Proposal:** cite in the note "For providers".
 - **Status:** resolved by the spec on 2026-11-27 (note "For providers": whoever does not compare objects without key order fails with an object of more than one key). No change.
+- **Deferred:** 2026-12-01 (D48): only the MongoDB translator was concerned; it left the repository and returns with the CRUD API providers.
 
 ## S16 Undocumented Notion semantics
 
@@ -131,6 +133,7 @@ Format: file, rule, problem, adopted interpretation, proposal.
 - **Interpretation:** complements always add `is_empty` explicitly (the translator's model test checks the result against both readings of `does_not_*` on an empty property, matching or not); an empty string in text, `select`, `status` and `multi_select` fails; `like` is not supported; a `date` property is treated as date only (`$plaindate` operand); the limit of 100 items per compound cited in the API schema (summary not confirmed) is not checked by the translator; text `equals` is treated as exact (assumption to confirm with the real API); the provider must send `Notion-Beta: status-group-filters-2026-10-06` for exact `status`.
 - **Proposal:** record in the note "For providers" and confirm with tests on the real API.
 - **Status:** resolved by the spec on 2026-11-27 (note "For providers": add empty properties to the complements and fail on what does not translate exactly). No change.
+- **Deferred:** 2026-12-01 (D48): only the Notion translator was concerned; it left the repository and returns with the CRUD API providers.
 
 ## S17 Regular expressions in the sources
 
@@ -139,6 +142,7 @@ Format: file, rule, problem, adopted interpretation, proposal.
 - **Interpretation:** no translator supports `@regex` (it fails with `OPS_UNSUPPORTED_FAIL`); only the in-memory evaluator does.
 - **Proposal:** define a portable regex subset, if desired.
 - **Status:** resolved by the spec on 2026-11-27 (`REGEX_DIALECT`, section 1.5.3: the evaluator uses ECMAScript; the translator passes the pattern without translation, as a bound value, and the source dialect applies; it fails without regex or with an inexpressible flag). Change: MongoDB (`$regex` with the pattern and the options `i`, `m`, `s`) and PostgreSQL (`~` or `~*`, pattern as a parameter) now support the Regex set; Notion still fails (`OPS_UNSUPPORTED_FAIL`). See S33.
+- **Deferred:** 2026-12-01 (D48): the translator part (MongoDB and PostgreSQL dialects, Notion without regex) is deferred until the CRUD API providers; the evaluator part (ECMAScript) still applies.
 
 ## S18 `@all` and `@size` outside arrays
 
@@ -265,6 +269,7 @@ Format: file, rule, problem, adopted interpretation, proposal.
 - **Interpretation:** the translators ignore `d`, `g` and `y`; MongoDB translates `i`, `m` and `s` to the `$regex` options and fails with `u` and `v`; PostgreSQL translates `i` to `~*` and fails with `m`, `s`, `u` and `v` (`~` has no options without changing the pattern). Failure: `REGEX_DIALECT`, category `translation`. A pattern that is invalid in the source dialect only fails at the source, on execution.
 - **Proposal:** say which flags matter.
 - **Status:** resolved by the spec on 2026-11-27 (`9f20f67`, `REGEX_DIALECT`: `d`, `g` and `y` are ignored). No change in behavior; new vectors in MongoDB and PostgreSQL. Revised on 2026-11-30 (`REGEX_FLAGS`): `y` anchors the match to the start of the string, and MongoDB and PostgreSQL fail with it (`REGEX_UNSUPPORTED_FAIL`); see D42.
+- **Deferred:** 2026-12-01 (D48): the translator part (flags in MongoDB and PostgreSQL) is deferred until the CRUD API providers; the evaluator part (`d` and `g` ignored, `y` anchors) still applies.
 
 ## S34 `Decimal128` from `@ecson/bson` as an operand
 
@@ -273,6 +278,7 @@ Format: file, rule, problem, adopted interpretation, proposal.
 - **Interpretation:** it stays as it is (coordinator decision): decimals work with the default codec; with the `@ecson/bson` codec, they fail explicitly, never silently.
 - **Proposal:** decide how implementations without a codec recognize official extension types (for example, the core knowing `Decimal128` from `@ecson/bson`, or the evaluator and translators accepting a codec).
 - **Status:** resolved in the evaluator by the library on 2026-12-01 (D47), with no spec change: `createMatcher`/`evaluate` accept the caller's codec (`{ ecson }`) and read a `Decimal128` as the decimal of `EQUALITY_DECIMAL` (equality and order by value); `condition()` with the codec accepts it as a range operand. The translators take no codec yet and keep failing explicitly with `JSON_OPERANDS_IN_MODEL`.
+- **Deferred:** 2026-12-01 (D48): the translator part (a codec in the translators) is deferred until the CRUD API providers; the evaluator part (D47) still applies.
 
 ## S35 `eq undefined` on a path that crosses an array
 
