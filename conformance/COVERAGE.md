@@ -11,10 +11,10 @@ Rules: 83. Covered: 74. Skipped only: 0. No vector: 0. Not testable: 5. Optional
 | PATH_RESERVED_START | MUST NOT | 01-query-model.md | covered | 6 | 0 | 6 (0) | 0 (0) | 0 (0) | 0 (0) |
 | PATH_INDEX | MUST | 01-query-model.md | covered | 104 | 0 | 70 (0) | 6 (0) | 24 (0) | 4 (0) |
 | PATH_NUMERIC_SEGMENT | MUST | 01-query-model.md | covered | 17 | 0 | 14 (0) | 2 (0) | 1 (0) | 0 (0) |
-| PATH_ARRAYS | MUST | 01-query-model.md | covered | 29 | 0 | 18 (0) | 4 (0) | 7 (0) | 0 (0) |
+| PATH_ARRAYS | MUST | 01-query-model.md | covered | 30 | 0 | 19 (0) | 4 (0) | 7 (0) | 0 (0) |
 | PATH_ARRAY_NESTED | MUST | 01-query-model.md | covered | 9 | 0 | 9 (0) | 0 (0) | 0 (0) | 0 (0) |
 | PATH_INDEX_AS_IS | MUST | 01-query-model.md | covered | 2 | 0 | 2 (0) | 0 (0) | 0 (0) | 0 (0) |
-| PATH_ARRAY_VALUE | MUST | 01-query-model.md | covered | 10 | 0 | 10 (0) | 0 (0) | 0 (0) | 0 (0) |
+| PATH_ARRAY_VALUE | MUST | 01-query-model.md | covered | 11 | 0 | 11 (0) | 0 (0) | 0 (0) | 0 (0) |
 | PATH_ARRAY_COMPLEMENTS | MUST | 01-query-model.md | covered | 8 | 0 | 8 (0) | 0 (0) | 0 (0) | 0 (0) |
 | PATH_ARRAY_EMPTY | MUST | 01-query-model.md | covered | 11 | 0 | 11 (0) | 0 (0) | 0 (0) | 0 (0) |
 | PATH_ARRAY_CONDITIONS | MUST | 01-query-model.md | covered | 8 | 0 | 5 (0) | 2 (0) | 1 (0) | 0 (0) |
@@ -24,17 +24,17 @@ Rules: 83. Covered: 74. Skipped only: 0. No vector: 0. Not testable: 5. Optional
 | NULL_UNDEFINED_OPERAND | MUST | 01-query-model.md | covered | 29 | 0 | 20 (0) | 5 (0) | 4 (0) | 0 (0) |
 | NULL_UNDEFINED_IN_OPERAND | MUST | 01-query-model.md | covered | 16 | 0 | 15 (0) | 1 (0) | 0 (0) | 0 (0) |
 | NULL_UNDEFINED_ELEMENT | MUST | 01-query-model.md | covered | 10 | 0 | 10 (0) | 0 (0) | 0 (0) | 0 (0) |
-| NULL_NE | MUST | 01-query-model.md | covered | 48 | 0 | 17 (0) | 5 (0) | 7 (0) | 19 (0) |
+| NULL_NE | MUST | 01-query-model.md | covered | 49 | 0 | 18 (0) | 5 (0) | 7 (0) | 19 (0) |
 | NULL_RANGE | MUST | 01-query-model.md | covered | 34 | 0 | 8 (0) | 3 (0) | 10 (0) | 13 (0) |
-| NO_COERCION | MUST | 01-query-model.md | covered | 117 | 0 | 22 (0) | 31 (0) | 18 (0) | 46 (0) |
+| NO_COERCION | MUST | 01-query-model.md | covered | 119 | 0 | 24 (0) | 31 (0) | 18 (0) | 46 (0) |
 | PROVIDER_EXACT_OR_FAIL | MUST | 01-query-model.md | covered | 6 | 0 | 0 (0) | 4 (0) | 0 (0) | 2 (0) |
-| EQUALITY_VALUES | MUST | 01-query-model.md | covered | 25 | 0 | 22 (0) | 2 (0) | 1 (0) | 0 (0) |
+| EQUALITY_VALUES | MUST | 01-query-model.md | covered | 33 | 0 | 30 (0) | 2 (0) | 1 (0) | 0 (0) |
 | EQUALITY_NUMBERS | MUST | 01-query-model.md | covered | 6 | 0 | 6 (0) | 0 (0) | 0 (0) | 0 (0) |
 | EQUALITY_ZONED | MUST | 01-query-model.md | covered | 4 | 0 | 4 (0) | 0 (0) | 0 (0) | 0 (0) |
-| EQUALITY_DECIMAL | MUST | 01-query-model.md | covered | 40 | 0 | 26 (0) | 5 (0) | 7 (0) | 2 (0) |
-| ORDER_TYPES | MUST | 01-query-model.md | covered | 44 | 0 | 35 (0) | 2 (0) | 4 (0) | 3 (0) |
+| EQUALITY_DECIMAL | MUST | 01-query-model.md | covered | 46 | 0 | 32 (0) | 5 (0) | 7 (0) | 2 (0) |
+| ORDER_TYPES | MUST | 01-query-model.md | covered | 50 | 0 | 41 (0) | 2 (0) | 4 (0) | 3 (0) |
 | ORDER_TEMPORAL | MUST | 01-query-model.md | covered | 11 | 0 | 11 (0) | 0 (0) | 0 (0) | 0 (0) |
-| ORDER_UNORDERABLE | MUST | 01-query-model.md | covered | 6 | 0 | 6 (0) | 0 (0) | 0 (0) | 0 (0) |
+| ORDER_UNORDERABLE | MUST | 01-query-model.md | covered | 8 | 0 | 8 (0) | 0 (0) | 0 (0) | 0 (0) |
 | TYPE_UNSUPPORTED_FAIL | MUST | 01-query-model.md | covered | 7 | 0 | 0 (0) | 4 (0) | 2 (0) | 1 (0) |
 | ORDER_STRINGS | MUST | 01-query-model.md | covered | 14 | 0 | 10 (0) | 2 (0) | 2 (0) | 0 (0) |
 | OPS_CORE | MUST | 01-query-model.md | covered | 155 | 0 | 43 (0) | 35 (0) | 34 (0) | 43 (0) |
@@ -49,7 +49,7 @@ Rules: 83. Covered: 74. Skipped only: 0. No vector: 0. Not testable: 5. Optional
 | GEO_NEAR_NO_SORT | MUST NOT | 01-query-model.md | optional, unsupported | 0 | 0 | 0 (0) | 0 (0) | 0 (0) | 0 (0) |
 | GEO_DISTANCE | MUST | 01-query-model.md | optional, unsupported | 0 | 0 | 0 (0) | 0 (0) | 0 (0) | 0 (0) |
 | ARRAY_SET_ARRAYS_ONLY | MUST | 01-query-model.md | covered | 14 | 0 | 14 (0) | 0 (0) | 0 (0) | 0 (0) |
-| ELEM_MATCH | MUST | 01-query-model.md | covered | 87 | 0 | 52 (0) | 17 (0) | 15 (0) | 3 (0) |
+| ELEM_MATCH | MUST | 01-query-model.md | covered | 88 | 0 | 53 (0) | 17 (0) | 15 (0) | 3 (0) |
 | ELEM_MATCH_FORMS | MUST | 01-query-model.md | covered | 5 | 0 | 3 (0) | 0 (0) | 2 (0) | 0 (0) |
 | ELEM_MATCH_EMPTY | MUST | 01-query-model.md | covered | 6 | 0 | 5 (0) | 1 (0) | 0 (0) | 0 (0) |
 | ELEM_MATCH_NON_OBJECT | MUST | 01-query-model.md | covered | 4 | 0 | 4 (0) | 0 (0) | 0 (0) | 0 (0) |
@@ -63,8 +63,8 @@ Rules: 83. Covered: 74. Skipped only: 0. No vector: 0. Not testable: 5. Optional
 | JSON_EMPTY_FILTER | MUST | 02-json-syntax.md | covered | 4 | 0 | 4 (0) | 0 (0) | 0 (0) | 0 (0) |
 | JSON_OPERATOR_OBJECT | MUST | 02-json-syntax.md | covered | 14 | 0 | 14 (0) | 0 (0) | 0 (0) | 0 (0) |
 | JSON_IMPLICIT_EQ | MUST | 02-json-syntax.md | covered | 7 | 0 | 7 (0) | 0 (0) | 0 (0) | 0 (0) |
-| JSON_OPERANDS_ECSON | MUST | 02-json-syntax.md | covered | 14 | 0 | 13 (0) | 1 (0) | 0 (0) | 0 (0) |
-| JSON_OPERANDS_IN_MODEL | MUST | 02-json-syntax.md | covered | 61 | 0 | 36 (0) | 8 (0) | 9 (0) | 8 (0) |
+| JSON_OPERANDS_ECSON | MUST | 02-json-syntax.md | covered | 15 | 0 | 14 (0) | 1 (0) | 0 (0) | 0 (0) |
+| JSON_OPERANDS_IN_MODEL | MUST | 02-json-syntax.md | covered | 62 | 0 | 37 (0) | 8 (0) | 9 (0) | 8 (0) |
 | SQL_PARSE | MUST | 03-sql-syntax.md | covered | 48 | 0 | 48 (0) | 0 (0) | 0 (0) | 0 (0) |
 | SQL_NO_PASSTHROUGH | MUST NOT | 03-sql-syntax.md | not testable | 0 | 0 | 0 (0) | 0 (0) | 0 (0) | 0 (0) |
 | SQL_REJECT | MUST | 03-sql-syntax.md | covered | 48 | 0 | 48 (0) | 0 (0) | 0 (0) | 0 (0) |

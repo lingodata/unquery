@@ -1,7 +1,10 @@
 // Host value description language and structural comparison of host values
 // (common vector format, sections 3 and 4). Temporal and unknown tags are built through
-// @ecson/core `decode`: the description names the value, ECSON only constructs it.
-import { decode, OpaqueTemporal, UnknownTag } from "@ecson/core";
+// @ecson/core `decode`: the description names the value, ECSON only constructs it. Values of the
+// bson and references type sets use the descriptions of ECSON's vector files (D47).
+import { bson, Decimal128, ObjectId } from "@ecson/bson";
+import { createCodec, decode, OpaqueTemporal, UnknownTag } from "@ecson/core";
+import { references, Rel } from "@ecson/references";
 
 const TEMPORAL_KINDS = ["Instant", "ZonedDateTime", "PlainDateTime", "PlainDate", "PlainTime", "PlainYearMonth", "PlainMonthDay", "Duration"];
 
@@ -164,6 +167,12 @@ export function fromDescription(d: unknown): unknown {
       if (!(value instanceof UnknownTag)) throw new Error(`description: tag ${String(d.tag)} is known to ECSON, not an unknown tag`);
       return value;
     }
+    case "bson.decimal128":
+      return new Decimal128(d.value as string);
+    case "bson.objectId":
+      return new ObjectId(d.hex as string);
+    case "rel":
+      return new Rel(d.value);
     case "host":
       return hostValue(d.name);
     case "toJSON":
@@ -174,6 +183,9 @@ export function fromDescription(d: unknown): unknown {
 }
 
 // ---- structural comparison (section 3, "Comparing host values") ----
+
+const extensions = createCodec({ types: [bson, references] });
+const isExtension = (v: object): boolean => v instanceof Decimal128 || v instanceof ObjectId || v instanceof Rel;
 
 function temporalParts(v: unknown): { kind: string; text: string } | undefined {
   if (v instanceof OpaqueTemporal) return { kind: v.kind, text: v.value };
@@ -206,7 +218,8 @@ function sameSequence(a: readonly unknown[], b: readonly unknown[]): boolean {
  * Structural equality of host values: NaN equals NaN, -0 differs from 0, dates by time value
  * (invalid equal), symbols by registry key or description, bytes by kind and content, arrays,
  * sets and maps in order, plain objects by members in any order, Temporal by kind and string
- * (native and opaque alike), unknown tags by tag and raw JSON.
+ * (native and opaque alike), unknown tags by tag and raw JSON, values of the bson and references
+ * type sets by class and serialized form (object members in order).
  */
 export function hostEquals(a: unknown, b: unknown): boolean {
   if (typeof a === "symbol" || typeof b === "symbol") {
@@ -219,6 +232,9 @@ export function hostEquals(a: unknown, b: unknown): boolean {
   const ta = temporalParts(a);
   const tb = temporalParts(b);
   if (ta !== undefined || tb !== undefined) return ta !== undefined && tb !== undefined && ta.kind === tb.kind && ta.text === tb.text;
+  if (isExtension(a) || isExtension(b)) {
+    return a.constructor === b.constructor && JSON.stringify(extensions.encode(a)) === JSON.stringify(extensions.encode(b));
+  }
   if (a instanceof UnknownTag || b instanceof UnknownTag) {
     return a instanceof UnknownTag && b instanceof UnknownTag && a.tag === b.tag && hostEquals(a.value, b.value);
   }

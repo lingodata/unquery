@@ -45,8 +45,8 @@ export const capabilities: Record<string, boolean> = {
   buffer: typeof (globalThis as { Buffer?: unknown }).Buffer === "function",
 };
 
-/** Extension type sets this implementation supports (`typeSets`); UnQuery has none. */
-export const supportedTypeSets: readonly string[] = [];
+/** Extension type sets this implementation supports (`typeSets`): the runner builds a codec with them (D47). */
+export const supportedTypeSets: readonly string[] = ["bson", "references"];
 
 export function rulesOf(testCase: Case): string[] {
   return Array.isArray(testCase.rule) ? testCase.rule : [testCase.rule];

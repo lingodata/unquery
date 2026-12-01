@@ -3,10 +3,11 @@ import { inspect } from "node:util";
 import { test } from "node:test";
 import { UnQueryError } from "@unquery/core";
 import { fromDescription, hostEquals } from "./describe.ts";
-import { operations } from "./operations.ts";
+import { codecFor, operations } from "./operations.ts";
 import { loadVectorFiles, skipReason } from "./vectors.ts";
 
 for (const vectors of loadVectorFiles()) {
+  const codec = codecFor(vectors.typeSets);
   for (const c of vectors.cases) {
     const reason = skipReason(vectors, c, operations);
     const name = `${vectors.file}: ${c.name}`;
@@ -18,7 +19,7 @@ for (const vectors of loadVectorFiles()) {
     test(name, () => {
       let actual: unknown;
       try {
-        actual = operation.run(c.input, c.options);
+        actual = operation.run(c.input, c.options, codec);
       } catch (error) {
         assert.ok(c.error !== undefined, `unexpected failure: ${String(error)}`);
         assert.ok(error instanceof UnQueryError, `expected UnQueryError, got ${String(error)}`);

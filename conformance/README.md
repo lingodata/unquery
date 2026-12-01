@@ -45,7 +45,7 @@ Those of section 4 of the common format, except `symbol`, `ref` and `class` (no 
 
 ## Capabilities (`requires`) and `typeSets`
 
-`temporal-native`, `float16array` and `buffer`, as in section 5 of the common format; the runner detects them in the environment. There is no `ecson` capability: cases with typed operands always run (without native `Temporal`, ECSON delivers `OpaqueTemporal`, D30). `typeSets` is not used by UnQuery; a file that declares it is skipped entirely.
+`temporal-native`, `float16array` and `buffer`, as in section 5 of the common format; the runner detects them in the environment. There is no `ecson` capability: cases with typed operands always run (without native `Temporal`, ECSON delivers `OpaqueTemporal`, D30). `typeSets` (D47): the runner supports `bson` and `references`; for a file that declares them, it builds an ECSON codec with those sets and gives it to the parsers (`ecson`), to `condition()` and to the evaluator (`MatchOptions.ecson`). The value descriptions of those sets are the ones of ECSON's vector files (`{ "type": "bson.decimal128", "value": "9.99" }`, `{ "type": "bson.objectId", "hex": "..." }`, `{ "type": "rel", "value": <JSON> }`), compared by class and serialized form. A file that declares another set is skipped entirely.
 
 ## Running
 
