@@ -1,4 +1,5 @@
 // JSON syntax parser (spec section 2; D07, D16, D18, D20, D21).
+import type { Codec } from "@ecson/core";
 import { UnQueryError } from "./errors.ts";
 import { and, condition, CORE_OPERATORS, elementCondition, nor, not, OPERATOR_SETS, or, type Filter, type Operator } from "./model.ts";
 import { decodeOperand } from "./operand.ts";
@@ -31,7 +32,7 @@ const LIST_OPERATORS: ReadonlySet<string> = new Set(["in", "nin", "all"]);
 const isAt = (key: string): boolean => key.startsWith("@");
 
 // D37: inside an elemMatch operand, paths are relative to the element and may be empty.
-type Build = (path: Path, op: Operator, operand: unknown) => Filter;
+type Build = (path: Path, op: Operator, operand: unknown, ecson?: Codec) => Filter;
 const DOCUMENT: Build = condition;
 const ELEMENT: Build = elementCondition;
 
@@ -66,7 +67,7 @@ function fieldValue(path: Path, value: JsonValue, depth: number, options: ParseO
       return operatorObject(path, value, depth, options, build);
     }
   }
-  return build(path, "eq", decodeOperand(value, options?.ecson));
+  return build(path, "eq", decodeOperand(value, options?.ecson), options?.ecson);
 }
 
 // ELEM_MATCH, ELEM_MATCH_FORMS, D37: an operand whose keys all start with "@" holds conditions on the
@@ -102,7 +103,7 @@ function operatorObject(path: Path, object: JsonObject, depth: number, options: 
       checkDepth(childDepth);
       if (op === "elemMatch") return build(path, "elemMatch", elemMatchOperand(path, operand, childDepth + 1, options));
       if (LIST_OPERATORS.has(op) && Array.isArray(operand) && operand.length === 0) throw emptyListError(key, path);
-      return build(path, op as Operator, decodeOperand(operand, options?.ecson));
+      return build(path, op as Operator, decodeOperand(operand, options?.ecson), options?.ecson);
     }),
   );
 }

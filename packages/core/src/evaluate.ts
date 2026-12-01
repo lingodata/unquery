@@ -1,9 +1,11 @@
 // In-memory evaluator: the oracle for conformance vectors and translators (D10, D11, D13, D14, D15).
+import type { Codec } from "@ecson/core";
 import type { Path, PathElement } from "./path.ts";
 import { LIKE_ANY, LIKE_ONE, likeTokens } from "./like.ts";
 import { assertSupported, checkCondition, CORE_OPERATORS, OPERATOR_SETS, type Condition, type Filter, type Operator } from "./model.ts";
+import { extensionView } from "./operand.ts";
 import { assertBuiltinDepth } from "./options.ts";
-import { compareValues, isPlainObject, MISSING, valuesEqual } from "./values.ts";
+import { compareValues, isPlainObject, MISSING, valuesEqual, type ValueView } from "./values.ts";
 
 export { MISSING } from "./values.ts";
 
@@ -84,10 +86,10 @@ function eqUndefinedMatches(list: readonly unknown[]): boolean {
 }
 
 // OPS_CORE, D11: `in` is the disjunction of `eq` over its list, so `in [null]` follows NULL_EQ.
-function inMatches(list: readonly unknown[], operand: readonly unknown[]): boolean {
+function inMatches(list: readonly unknown[], operand: readonly unknown[], view: ValueView | undefined): boolean {
   if (operand.some((v) => v === null) && eqNullMatches(list)) return true;
   if (operand.some((v) => v === undefined) && eqUndefinedMatches(list)) return true;
-  return list.some((c) => candidateMatches(c, (x) => operand.some((v) => valuesEqual(x, v))));
+  return list.some((c) => candidateMatches(c, (x) => operand.some((v) => valuesEqual(x, v, view))));
 }
 
 // D13: `%` any sequence, `_` one code point, `\` escapes (LIKE_ESCAPE, tokens from likeTokens);
@@ -135,30 +137,37 @@ function toRegExp(operand: unknown): (text: string) => boolean {
 
 // `element`: the condition is part of an elemMatch operand (D37), already validated, and the document
 // is an array element.
-function compileCondition(c: Condition, element = false): Matcher {
-  if (!element) checkCondition(c);
+// D47: the caller's codec and the view that reads its extension values (document and operand) as core values.
+interface Extensions {
+  codec: Codec;
+  view: ValueView;
+}
+
+function compileCondition(c: Condition, element: boolean, ext: Extensions | undefined): Matcher {
+  if (!element) checkCondition(c, ext?.codec);
   const { path, op, operand } = c;
+  const view = ext?.view;
   const on = (test: (list: unknown[]) => boolean): Matcher => (doc) => test(candidates(doc, path, element));
   const any = (predicate: Predicate): Matcher => on((list) => list.some((v) => candidateMatches(v, predicate)));
   // NULL_RANGE, NO_COERCION: values of another type (null included) are not comparable and never match.
   const range = (accept: (order: number) => boolean): Matcher =>
     any((x) => {
-      const order = compareValues(x, operand);
+      const order = compareValues(x, operand, view);
       return order !== undefined && accept(order);
     });
   switch (op) {
     case "eq":
       if (operand === null) return on(eqNullMatches);
-      return operand === undefined ? on(eqUndefinedMatches) : any((x) => valuesEqual(x, operand));
+      return operand === undefined ? on(eqUndefinedMatches) : any((x) => valuesEqual(x, operand, view));
     case "ne": {
       // NULL_NE, D11: exact complement of eq.
-      const eq = compileCondition({ ...c, op: "eq" }, element);
+      const eq = compileCondition({ ...c, op: "eq" }, element, ext);
       return (doc) => !eq(doc);
     }
     case "in":
-      return on((list) => inMatches(list, operand as unknown[]));
+      return on((list) => inMatches(list, operand as unknown[], view));
     case "nin":
-      return on((list) => !inMatches(list, operand as unknown[]));
+      return on((list) => !inMatches(list, operand as unknown[], view));
     case "gt":
       return range((r) => r > 0);
     case "gte":
@@ -181,7 +190,7 @@ function compileCondition(c: Condition, element = false): Matcher {
     case "all": {
       // ARRAY_SET_ARRAYS_ONLY: only an array candidate, by its own elements (no nested arrays).
       const values = operand as unknown[];
-      return on((list) => list.some((v) => Array.isArray(v) && values.every((w) => v.some((e) => valuesEqual(asElement(e), w)))));
+      return on((list) => list.some((v) => Array.isArray(v) && values.every((w) => v.some((e) => valuesEqual(asElement(e), w, view)))));
     }
     case "size":
       // ARRAY_SET_ARRAYS_ONLY: counts the candidate array itself; nested arrays are not counted.
@@ -189,7 +198,7 @@ function compileCondition(c: Condition, element = false): Matcher {
     case "elemMatch": {
       // ELEM_MATCH, ARRAY_SET_ARRAYS_ONLY, D37: an array candidate with one element that matches the
       // whole operand, with the element as the document (an empty path is the element itself).
-      const inner = compile(operand as Filter, true);
+      const inner = compile(operand as Filter, true, ext);
       return on((list) => list.some((v) => Array.isArray(v) && v.some((e) => inner(asElement(e)))));
     }
     default:
@@ -198,11 +207,11 @@ function compileCondition(c: Condition, element = false): Matcher {
   }
 }
 
-function compile(filter: Filter, element = false): Matcher {
-  const sub = (f: Filter): Matcher => compile(f, element);
+function compile(filter: Filter, element: boolean, ext: Extensions | undefined): Matcher {
+  const sub = (f: Filter): Matcher => compile(f, element, ext);
   switch (filter.type) {
     case "condition":
-      return compileCondition(filter, element);
+      return compileCondition(filter, element, ext);
     case "not": {
       const inner = sub(filter.filter);
       return (doc) => !inner(doc);
@@ -224,14 +233,23 @@ function compile(filter: Filter, element = false): Matcher {
   }
 }
 
+export interface MatchOptions {
+  /**
+   * Codec for ECSON extension types (D47), usually the one given to the parser (`ParseOptions.ecson`):
+   * operands and document values of its types are compared as their ECSON trees read without it.
+   */
+  ecson?: Codec;
+}
+
 /** Compiles `filter` once (support check, like/regex compilation) into a document predicate. */
-export function createMatcher(filter: Filter): (doc: unknown) => boolean {
+export function createMatcher(filter: Filter, options?: MatchOptions): (doc: unknown) => boolean {
   assertBuiltinDepth(filter); // M2: iterative, before the recursive walks below
   assertSupported(filter, evaluatorOperators, "the in-memory evaluator");
-  return compile(filter);
+  const codec = options?.ecson;
+  return compile(filter, false, codec === undefined ? undefined : { codec, view: extensionView(codec) });
 }
 
 /** Evaluates `filter` against one document. */
-export function evaluate(filter: Filter, doc: unknown): boolean {
-  return createMatcher(filter)(doc);
+export function evaluate(filter: Filter, doc: unknown, options?: MatchOptions): boolean {
+  return createMatcher(filter, options)(doc);
 }

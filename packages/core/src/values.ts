@@ -186,8 +186,22 @@ function temporalKind(type: ValueType): string {
 
 const isOpaque = (value: unknown): boolean => value instanceof OpaqueTemporal;
 
-/** Value equality (D12): no coercion between types (NO_COERCION). */
-export function valuesEqual(a: unknown, b: unknown): boolean {
+/**
+ * D47: maps a value of a caller's ECSON extension type (a class object the caller's codec writes
+ * with a tag outside the core set) to the core value it compares as; any other value unchanged.
+ */
+export type ValueView = (value: unknown) => unknown;
+
+/**
+ * Value equality (D12): no coercion between types (NO_COERCION). `view` (D47) reads values of the
+ * caller's extension types, at any depth, as core values.
+ */
+export function valuesEqual(a: unknown, b: unknown, view?: ValueView): boolean {
+  if (view !== undefined) {
+    a = view(a);
+    b = view(b);
+  }
+  const equal = (x: unknown, y: unknown): boolean => valuesEqual(x, y, view);
   const type = typeOf(a);
   if (type !== typeOf(b)) return false;
   switch (type) {
@@ -218,7 +232,7 @@ export function valuesEqual(a: unknown, b: unknown): boolean {
       const x = a as unknown[];
       const y = b as unknown[];
       // NULL_UNDEFINED_ELEMENT: an `undefined` element is `null` (operands never hold one).
-      return x.length === y.length && x.every((v, i) => valuesEqual(v ?? null, y[i] ?? null));
+      return x.length === y.length && x.every((v, i) => equal(v ?? null, y[i] ?? null));
     }
     case "object": {
       // S03: key order does not matter. NULL_UNDEFINED: a member holding `undefined` is missing.
@@ -226,15 +240,15 @@ export function valuesEqual(a: unknown, b: unknown): boolean {
       const y = b as Record<string, unknown>;
       const keys = Object.keys(x).filter((k) => x[k] !== undefined);
       if (keys.length !== Object.keys(y).filter((k) => y[k] !== undefined).length) return false;
-      return keys.every((k) => y[k] !== undefined && Object.hasOwn(y, k) && valuesEqual(x[k], y[k]));
+      return keys.every((k) => y[k] !== undefined && Object.hasOwn(y, k) && equal(x[k], y[k]));
     }
     case "set":
-      return matchUnordered([...(a as Set<unknown>)], [...(b as Set<unknown>)], valuesEqual);
+      return matchUnordered([...(a as Set<unknown>)], [...(b as Set<unknown>)], equal);
     case "map":
       return matchUnordered(
         [...(a as Map<unknown, unknown>)],
         [...(b as Map<unknown, unknown>)],
-        ([k1, v1], [k2, v2]) => valuesEqual(k1, k2) && valuesEqual(v1, v2),
+        ([k1, v1], [k2, v2]) => equal(k1, k2) && equal(v1, v2),
       );
     case "bytes": {
       if ((a as object).constructor !== (b as object).constructor) return false;
@@ -269,7 +283,7 @@ export function valuesEqual(a: unknown, b: unknown): boolean {
     }
     case "unknown-tag":
       // D30: same tag and same raw JSON (object keys in any order).
-      return (a as UnknownTag).tag === (b as UnknownTag).tag && valuesEqual((a as UnknownTag).value, (b as UnknownTag).value);
+      return (a as UnknownTag).tag === (b as UnknownTag).tag && equal((a as UnknownTag).value, (b as UnknownTag).value);
     default:
       return Object.is(a, b);
   }
@@ -328,9 +342,14 @@ function sign(x: number): number {
 
 /**
  * Orders two values of the same orderable type (D12): -1, 0 or 1; `undefined` when the
- * values are not comparable (different types, NaN, invalid date, unordered type).
+ * values are not comparable (different types, NaN, invalid date, unordered type). `view`: as in
+ * `valuesEqual` (D47).
  */
-export function compareValues(a: unknown, b: unknown): number | undefined {
+export function compareValues(a: unknown, b: unknown, view?: ValueView): number | undefined {
+  if (view !== undefined) {
+    a = view(a);
+    b = view(b);
+  }
   const type = typeOf(a);
   if (type !== typeOf(b) || !isOrderable(a) || !isOrderable(b)) return undefined;
   switch (type) {

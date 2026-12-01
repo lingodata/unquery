@@ -1,7 +1,8 @@
 // Abstract filter model (spec 1.1, D05) and operand validation (D08, D18).
+import type { Codec } from "@ecson/core";
 import { UnQueryError } from "./errors.ts";
 import { likeTokens } from "./like.ts";
-import { assertInModel } from "./operand.ts";
+import { assertInModel, extensionView } from "./operand.ts";
 import { validatePath, type Path } from "./path.ts";
 import { invalidDecimal, isOrderable, isPlainObject } from "./values.ts";
 
@@ -247,29 +248,31 @@ function isFilterNode(value: unknown): value is Filter {
 // `inModel`: also check that the operand is in the core ECSON model (JSON_OPERANDS_IN_MODEL, D35),
 // after the path and the operator and before the operator-specific operand rules. `element`: the
 // condition is inside an elemMatch operand, so an empty path (the element itself) is allowed (D37).
-function buildCondition(path: Path, op: Operator, operand: unknown, inModel: boolean, element: boolean): Condition {
+// `codec` (D47): the operator rules see a value of its extension types as the core value it compares as
+// (a Decimal128 is orderable), and, with `inModel`, the model is the caller's codec's.
+function buildCondition(path: Path, op: Operator, operand: unknown, inModel: boolean, element: boolean, codec?: Codec): Condition {
   validatePath(path, element);
   const frozenPath = Object.freeze([...path]);
   if (!ALL_OPERATORS.has(op)) throw new UnQueryError("OPS_UNSUPPORTED_FAIL", "unsupported", `unknown operator "${String(op)}"`, frozenPath);
   if (op === "elemMatch") {
     validateOperand(op, operand, frozenPath);
-    if (inModel) checkElementFilter(operand as Filter);
+    if (inModel) checkElementFilter(operand as Filter, codec);
   } else {
-    if (inModel) assertInModel(operand, frozenPath);
-    validateOperand(op, operand, frozenPath);
+    if (inModel) assertInModel(operand, frozenPath, codec);
+    validateOperand(op, codec === undefined ? operand : extensionView(codec)(operand), frozenPath);
   }
   return Object.freeze({ type: "condition", path: frozenPath, op, operand });
 }
 
 // D37: re-validates every node of an elemMatch operand (conditions may have an empty path).
-function checkElementFilter(filter: Filter): void {
+function checkElementFilter(filter: Filter, codec: Codec | undefined): void {
   switch (filter.type) {
     case "condition":
-      buildCondition(filter.path, filter.op, filter.operand, true, true);
+      buildCondition(filter.path, filter.op, filter.operand, true, true, codec);
       return;
     case "not":
       if (!isFilterNode(filter.filter)) throw new TypeError("not needs a filter");
-      checkElementFilter(filter.filter);
+      checkElementFilter(filter.filter, codec);
       return;
     case "and":
     case "or":
@@ -277,7 +280,7 @@ function checkElementFilter(filter: Filter): void {
       if (!Array.isArray(filter.filters)) throw new TypeError(`${filter.type} needs an array of filters`);
       for (const f of filter.filters) {
         if (!isFilterNode(f)) throw new TypeError(`${filter.type} needs an array of filters`);
-        checkElementFilter(f);
+        checkElementFilter(f, codec);
       }
       return;
     default:
@@ -289,18 +292,21 @@ function checkElementFilter(filter: Filter): void {
  * Builds a condition, validating the path and the operand (D08). The operand is not yet checked
  * against the ECSON model (a parser's codec may supply extension types): a filter whose operand is
  * outside the model fails when it is evaluated, translated or converted (JSON_OPERANDS_IN_MODEL, D35).
- * For `elemMatch`, the operand is a filter applied to each element (ELEM_MATCH, D37).
+ * For `elemMatch`, the operand is a filter applied to each element (ELEM_MATCH, D37). `ecson` (D47): the
+ * codec the operand was decoded with, so a value of its extension types meets the operator rules as the
+ * core value it compares as (a Decimal128 operand of `gt` is orderable).
  */
-export function condition(path: Path, op: Operator, operand: unknown): Condition {
-  return buildCondition(path, op, operand, false, false);
+export function condition(path: Path, op: Operator, operand: unknown, ecson?: Codec): Condition {
+  return buildCondition(path, op, operand, false, false, ecson);
 }
 
 /**
  * Builds a condition for an elemMatch operand (D37): `path` is relative to the array element, and an
  * empty path is the element itself (the value form of ELEM_MATCH). Valid only inside elemMatch.
+ * `ecson`: as in `condition` (D47).
  */
-export function elementCondition(path: Path, op: Operator, operand: unknown): Condition {
-  return buildCondition(path, op, operand, false, true);
+export function elementCondition(path: Path, op: Operator, operand: unknown, ecson?: Codec): Condition {
+  return buildCondition(path, op, operand, false, true, ecson);
 }
 
 function logical(type: Logical["type"], filters: readonly Filter[]): Logical {
@@ -360,7 +366,8 @@ export function assertSupported(filter: Filter, supported: ReadonlySet<Operator>
 /**
  * Re-validates a condition that may not come from `condition()` (hand-built objects), including
  * JSON_OPERANDS_IN_MODEL (D35): the evaluator and every translator call it before using the operand.
+ * With `ecson` (D47), the operand may hold values of that codec's extension types.
  */
-export function checkCondition(c: Condition): void {
-  buildCondition(c.path, c.op, c.operand, true, false);
+export function checkCondition(c: Condition, ecson?: Codec): void {
+  buildCondition(c.path, c.op, c.operand, true, false, ecson);
 }

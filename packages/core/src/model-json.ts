@@ -62,7 +62,7 @@ function build(json: unknown, depth: number, codec: Codec | undefined, element =
     // The builder validates path, operator and operand like parsed input (D08).
     const builder = element ? elementCondition : condition;
     const operand = json.op === "elemMatch" ? build(json.operand, depth + 1, codec, true) : decodeOperand(json.operand, codec);
-    return builder(json.path as Path, json.op as Operator, operand);
+    return builder(json.path as Path, json.op as Operator, operand, codec);
   }
   const keys = Object.keys(json);
   const key = keys[0];

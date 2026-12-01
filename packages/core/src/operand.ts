@@ -3,6 +3,7 @@
 import type { Path } from "./path.ts";
 import { CORE_TAGS, createCodec, decode, EcsonError, isTypedValue, type Codec, type OutOfModelEntry, type OutOfModelReason } from "@ecson/core";
 import { UnQueryError } from "./errors.ts";
+import { typeOf, type ValueView } from "./values.ts";
 
 // JSON_OPERANDS_IN_MODEL: a value that ECSON would serialize with loss. Since ECSON c94d306 `encode`
 // never fails for such a value: it serializes like JSON.stringify (a function becomes `null`,
@@ -114,16 +115,43 @@ function encodeWithCodec(root: unknown, codec: Codec): unknown {
 /**
  * JSON_OPERANDS_IN_MODEL (D35): fails when ECSON would serialize `value` with loss (a function, an
  * object of a class without a tag, a boxed primitive, an object with symbol keys), at any depth, in the
- * core model (the evaluator and the translators have no codec). A value that ECSON cannot serialize at
- * all (circular, well-known symbol, invalid known tag, deeper than 1000) fails with JSON_OPERANDS_ECSON.
- * `path` is the field path of the condition, carried by the error.
+ * core model, or, with `codec` (D47), in the model of the caller's codec (its types and registered
+ * classes are part of it). A value that ECSON cannot serialize at all (circular, well-known symbol,
+ * invalid known tag, deeper than 1000) fails with JSON_OPERANDS_ECSON. `path` is the field path of the
+ * condition, carried by the error.
  */
-export function assertInModel(value: unknown, path?: Path): void {
+export function assertInModel(value: unknown, path?: Path, codec?: Codec): void {
   try {
-    strictCodec.encode(value);
+    if (codec === undefined) strictCodec.encode(value);
+    else encodeWithCodec(value, codec);
   } catch (error) {
     convert(error, path);
   }
+}
+
+/**
+ * D47: reads a value of the caller's extension types as its ECSON tree read without the codec, so it
+ * compares like the same tree decoded by the core codec: an `UnknownTag` (same tag and same content),
+ * which for `$numberDecimal` is a decimal (D38). Only class objects outside the core types are read;
+ * one the codec does not write with a tag outside the core set stays as is. Each object is encoded
+ * once per view.
+ */
+export function extensionView(codec: Codec): ValueView {
+  const seen = new WeakMap<object, unknown>();
+  return (value) => {
+    if (typeof value !== "object" || value === null || typeOf(value) !== "other") return value;
+    if (seen.has(value)) return seen.get(value);
+    let core: unknown = value;
+    try {
+      const tree = codec.encode(value);
+      const tag = ownTag(tree);
+      if (tag !== undefined && !(CORE_TAGS as readonly string[]).includes(tag)) core = decode(tree as never);
+    } catch {
+      // not serializable by the caller's codec: compared as before (by identity)
+    }
+    seen.set(value, core);
+    return core;
+  };
 }
 
 /** Decodes an ECSON tree (a typed operand or plain JSON value) into a host value. */
