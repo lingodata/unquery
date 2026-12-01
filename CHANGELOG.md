@@ -27,3 +27,7 @@
 - [First npm publication preparation](docs/changelog/2026-11-30-npm.md): version 0.1.0, metadata, `@ecson/core` from npm, `@unquery/source` condition, negative zero vector, `bun run link-local`, `release.yml` workflow (token or trusted publishing)
 - 2026-11-30: [translation to English](docs/changelog/2026-11-30-english.md): READMEs, CHANGELOG, session summaries, decisions, spec issues, plans and design notes translated from Portuguese; files with Portuguese names renamed.
 - 2026-11-30: [published manifests without the source condition](docs/changelog/2026-11-30-publish-exports.md): 0.1.1 of all packages; `exports` in the tarball without `@unquery/source`, tarball check for files outside the package, `release.yml` with trusted publishing only
+
+## 2026-12-01
+
+- Evaluator codec (D47, S34 resolved in the evaluator): `createMatcher(filter, { ecson })` and `evaluate(filter, doc, { ecson })` compare values of ECSON extension types (`Rel`, `Decimal128`, `ObjectId`, application types) as their ECSON trees read without the codec; `Decimal128` is ordered by numeric value. The JSON parser with the `@ecson/bson` codec no longer refuses a `Decimal128` range operand. The conformance runner supports `typeSets` `bson` and `references`; 23 new vectors. Version 0.1.2 of all packages. Summary in [`docs/changelog/2026-12-01-evaluator-codec.md`](docs/changelog/2026-12-01-evaluator-codec.md).
