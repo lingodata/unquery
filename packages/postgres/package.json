@@ -1,6 +1,6 @@
 {
   "name": "@unquery/postgres",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "UnQuery reference implementation: translator to parameterized PostgreSQL WHERE fragments",
   "keywords": [
     "unquery",

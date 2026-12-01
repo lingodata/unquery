@@ -1,6 +1,6 @@
 {
   "name": "@unquery/mongodb",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "UnQuery reference implementation: translator to MongoDB filters (Extended JSON v2 canonical)",
   "keywords": [
     "unquery",
