@@ -20,9 +20,6 @@ import {
   type Path,
   type QueryStringOptions,
 } from "@unquery/core";
-import { toMongoFilter } from "@unquery/mongodb";
-import { toNotionFilter, type NotionOptions } from "@unquery/notion";
-import { toPostgresWhere, type PostgresOptions } from "@unquery/postgres";
 import { fromDescription } from "./describe.ts";
 
 /**
@@ -123,20 +120,6 @@ export const operations: Record<string, Operation> = {
     },
     expected: (expect) => expect,
   },
-  // The translators' `expect` is plain JSON, compared as is (common format, section 3).
-  translateMongo: {
-    run: (input, options) => toMongoFilter(parseJsonFilter(input as string | Record<string, JsonValue>, parseOptions(options))),
-    expected: (expect) => expect,
-  },
-  translatePostgres: {
-    run: (input, options) => toPostgresWhere(parseJsonFilter(input as string | Record<string, JsonValue>), options as PostgresOptions | undefined),
-    expected: (expect) => expect,
-  },
-  // `undefined` (the filter matches every page) is written as `null` in `expect`.
-  translateNotion: {
-    run: (input, options) => toNotionFilter(parseJsonFilter(input as string | Record<string, JsonValue>), options as NotionOptions) ?? null,
-    expected: (expect) => expect,
-  },
   // `input` is { filter (model with described operands), doc (host value description) }.
   evaluateModel: {
     run: (input, _options, codec) => {
@@ -147,13 +130,4 @@ export const operations: Record<string, Operation> = {
   },
   // `input` is the model with described operands; `expect` is the JSON form of the model (D06), plain JSON.
   toModelJson: { run: (input, _options, codec) => toModelJson(describedFilter(input, codec), codec), expected: (expect) => expect },
-  translateMongoModel: { run: (input) => toMongoFilter(describedFilter(input)), expected: (expect) => expect },
-  translatePostgresModel: {
-    run: (input, options) => toPostgresWhere(describedFilter(input), options as PostgresOptions | undefined),
-    expected: (expect) => expect,
-  },
-  translateNotionModel: {
-    run: (input, options) => toNotionFilter(describedFilter(input), options as NotionOptions) ?? null,
-    expected: (expect) => expect,
-  },
 };

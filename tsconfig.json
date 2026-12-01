@@ -4,10 +4,7 @@
     "noEmit": true,
     "types": ["node"],
     "paths": {
-      "@unquery/core": ["./packages/core/src/index.ts"],
-      "@unquery/mongodb": ["./packages/mongodb/src/index.ts"],
-      "@unquery/postgres": ["./packages/postgres/src/index.ts"],
-      "@unquery/notion": ["./packages/notion/src/index.ts"]
+      "@unquery/core": ["./packages/core/src/index.ts"]
     }
   },
   "include": ["packages/*/src/**/*.ts", "packages/*/test/**/*.ts", "conformance/**/*.ts", "scripts/**/*.ts"]
