@@ -1,10 +1,12 @@
 # Conformance vectors
 
-The vectors follow the LingoData family's **common format** for conformance vectors, defined in ECSON's `conformance/README.md` (format version `1`; ECSON defines it, UnQuery adopts it; D22). This document only lists what is specific to UnQuery. Sections below cite those of the common format: files and cases (1 and 2), operations (3), host value description language (4) and capabilities (5).
+The vectors follow the LingoData family's **common format** for conformance vectors, defined in ECSON's `conformance/README.md` (format version `1`; ECSON defines it, UnQuery adopts it; D22). This document only lists what is specific to UnQuery.
+
+The vectors cover `@unquery/core` only. Translators for data sources, with their vectors, will come with the providers of the CRUD API; their last state is the git tag `translators-0.1.2` (D48). Sections below cite those of the common format: files and cases (1 and 2), operations (3), host value description language (4) and capabilities (5).
 
 ## Files
 
-In `conformance/vectors/<target>/*.json`, with `<target>` equal to `core`, `mongodb`, `postgres` or `notion` (column of the coverage report). Each file:
+In `conformance/vectors/<target>/*.json`, with `<target>` equal to `core` (one column of the coverage report per directory). Each file:
 
 ```json
 {
@@ -24,7 +26,7 @@ Case: `{ name, rule, op, input, expect | error: { rule, category? }, options?, r
 
 ## Operations (`op`)
 
-Inputs that are the syntax under test (JSON text, SQL text, query string, typed operands as ECSON trees) appear as written. Host values (documents, expected operands) use the value description language of section 4 of the common format. The JSON syntax (section 2 of the spec) is the interchange form of filters in the vectors: every operation that receives a filter receives it in JSON syntax (text or tree), including the translator vectors. The JSON form of the model (D06) appears only as the `expect` of the parsing operations (`parseJson`, `parseSql`, `parseQueryString`), with `operand` written as a value description.
+Inputs that are the syntax under test (JSON text, SQL text, query string, typed operands as ECSON trees) appear as written. Host values (documents, expected operands) use the value description language of section 4 of the common format. The JSON syntax (section 2 of the spec) is the interchange form of filters in the vectors: every operation that receives a filter receives it in JSON syntax (text or tree). The JSON form of the model (D06) appears only as the `expect` of the parsing operations (`parseJson`, `parseSql`, `parseQueryString`), with `operand` written as a value description.
 
 - `parsePath` (available): `input` is the path text; `expect` is an array of strings (value description).
 - `parseJson` (available): `input` is the JSON filter (text or tree); `expect` is the model (D06) with `operand` as a value description (an object becomes `{ "type": "object", "value": { ... } }`).
@@ -33,9 +35,8 @@ Inputs that are the syntax under test (JSON text, SQL text, query string, typed 
 
 The three parsing operations (and `evaluate`, which parses the filter before evaluating) accept in `options`: `limits` (`{ maxDepth, maxConditions, maxListLength, maxRegexLength }`, D20; exceeding them gives `SEC_LIMITS_FAIL`) and `hiddenFields` (list of dotted paths; the runner turns it into `canRead`, which forbids each listed field and everything below it, and a forbidden field gives `SEC_HIDDEN_FIELDS`). `parseQueryString` also accepts `controls`, `ignore` and `strict` (D19).
 - `evaluate` (available): `input` is `{ "filter": <filter in JSON syntax>, "doc": <value description> }`, one document per case; `expect` is `true` or `false`, or `error` when the filter cannot be evaluated (for example, a geospatial operator).
-- `translateMongo`, `translatePostgres`, `translateNotion`: `input` is the filter in JSON syntax plus the translator options in `options`; `expect` is the translator output as plain JSON. In `translateNotion`, `options` is `{ properties }` and `expect: null` represents the translator's `undefined` result (the filter matches all pages); the `null` is not a Notion filter.
 
-- `evaluateModel`, `toModelJson`, `translateMongoModel`, `translatePostgresModel`, `translateNotionModel` (available; `JSON_OPERANDS_IN_MODEL`, D35): the filter comes as the model (D06), with each `operand` written as a value description, because an operand outside ECSON's model (the `host` and `toJSON` descriptions, below) does not fit in the JSON syntax. The runner builds the filter with `condition()`, which does not check the model; the operation under test is the one that must fail. `evaluateModel` receives `{ filter, doc }` like `evaluate`; `toModelJson` has the JSON form of the model as `expect` (plain JSON, operands as ECSON trees); the three translation operations receive the same `options` and have the same `expect` as the `translate*` operations.
+- `evaluateModel` and `toModelJson` (available; `JSON_OPERANDS_IN_MODEL`, D35): the filter comes as the model (D06), with each `operand` written as a value description, because an operand outside ECSON's model (the `host` and `toJSON` descriptions, below) does not fit in the JSON syntax. The runner builds the filter with `condition()`, which does not check the model; the operation under test is the one that must fail. `evaluateModel` receives `{ filter, doc }` like `evaluate`; `toModelJson` has the JSON form of the model as `expect` (plain JSON, operands as ECSON trees).
 
 Operations not yet registered in `conformance/runner/operations.ts` cause the case to be skipped, with the reason in the test name.
 
@@ -51,5 +52,5 @@ Those of section 4 of the common format, except `symbol`, `ref` and `class` (no 
 
 - `bun run conformance` runs the vectors with `node --test`; `bun run test:node` and `bun run test:bun` also include them.
 - `bun run coverage` reads the `yaml rule` blocks of `spec/sections/*.md`, counts cases per rule and per target, prints the table and writes `conformance/COVERAGE.md`.
-- Rules without a vector go into `conformance/runner/not-testable.json`, with a justification: `notTestable` for what cannot be tested by vector and `unsupported` for rules of unsupported optional sets or of an unsupported `MAY`.
+- Rules without a vector go into `conformance/runner/not-testable.json`, with a justification: `notTestable` for what cannot be tested by vector, `unsupported` for rules of unsupported optional sets or of an unsupported `MAY`, and `provider` for rules that only a data source provider can meet (`PROVIDER_EXACT_OR_FAIL`, `REGEX_PROVIDER_PASSTHROUGH`, `SEC_BOUND_PARAMETERS` and others); there is no provider in this repository, so the report shows them as "provider rule, no provider in this repository" (D48).
 - The runner (`conformance/runner/`): `vectors.ts` loads and validates the format; `describe.ts` converts descriptions into values (`fromDescription`) and compares values (`hostEquals`, section 3 of the common format, extended for `OpaqueTemporal` and `UnknownTag`); `operations.ts` registers the operations.

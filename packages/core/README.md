@@ -1,8 +1,8 @@
 # @unquery/core
 
-Core of the **UnQuery** reference implementation: the filter model, the parsers for the three syntaxes (JSON, SQL and query string), the in-memory evaluator, the security limits and the conformance declaration. It knows no data source; the translators (`@unquery/mongodb`, `@unquery/postgres`, `@unquery/notion`) receive the model and produce the query for each one.
+Core of the **UnQuery** reference implementation: the filter model, the parsers for the three syntaxes (JSON, SQL and query string), the in-memory evaluator, the security limits and the conformance declaration. It knows no data source. Translators that receive the model and produce the query of a data source will come with the providers of the CRUD API (their last state is the git tag `translators-0.1.2` of this repository).
 
-Analogy: the core is the simultaneous interpreter who understands the three input languages and reduces them to a single set of minutes (the model). Each data source translator reads the minutes, never the original text.
+Analogy: the core is the simultaneous interpreter who understands the three input languages and reduces them to a single set of minutes (the model). Whoever acts on the filter (the evaluator, and later each data source provider) reads the minutes, never the original text.
 
 ## Installation
 
@@ -31,9 +31,9 @@ toModelJson(b); // JSON form of the model (D06)
 - Model: `condition`, `and`, `or`, `nor`, `not`, the types `Filter`, `Condition`, `Logical` and `Not`, `CORE_OPERATORS`, `OPERATOR_SETS`, `assertSupported(filter, supportedOperators, name)` (fails with `OPS_UNSUPPORTED_FAIL`) and `forEachCondition`.
 - Paths: `parsePath` and `formatPath` (dot notation from section 1.2 of the spec).
 - Parsing: `parseJsonFilter(text or object, options?)`, `parseSqlFilter(text, options?)` and `parseQueryString(text or URLSearchParams, options?)`. The last one returns `{ filter, controls }`, where `controls` lists the parameters that start with `@` (`known` tells whether they are known; the `strict` option turns unknown ones into an error).
-- Validation: `checkCondition(condition)` revalidates a hand-built condition, including whether the operand is in the ECSON model (`JSON_OPERANDS_IN_MODEL`); the evaluator and the translators call it on every condition.
+- Validation: `checkCondition(condition)` revalidates a hand-built condition, including whether the operand is in the ECSON model (`JSON_OPERANDS_IN_MODEL`); the evaluator calls it on every condition, and a provider should do the same.
 - Evaluation: `evaluate(filter, document, options?)`, `createMatcher(filter, options?)` (`options.ecson`: the codec for extension types, see "Extension types in the evaluator"), `candidates`, `evaluatorOperators`, `typeOf`, `valuesEqual`, `compareValues` and `MISSING`.
-- Security: `checkLimits(filter, limits)`, `assertReadable(filter, canRead)` and `assertBuiltinDepth(filter)` (iteratively checks the built-in ceiling of 256 levels, D20; `createMatcher`, `evaluate`, `toModelJson` and the translators call it before walking the filter, so a hand-built filter with 200,000 levels fails with `SEC_LIMITS_FAIL` instead of overflowing the stack); the same options apply to the parsers (see below).
+- Security: `checkLimits(filter, limits)`, `assertReadable(filter, canRead)` and `assertBuiltinDepth(filter)` (iteratively checks the built-in ceiling of 256 levels, D20; `createMatcher`, `evaluate` and `toModelJson` call it before walking the filter, so a hand-built filter with 200,000 levels fails with `SEC_LIMITS_FAIL` instead of overflowing the stack); the same options apply to the parsers (see below).
 - Model in JSON: `toModelJson(filter, codec?)` and `fromModelJson(json, codec?)`. Condition: `{ path: ["a", "b"], op: "gt", operand: <ECSON tree> }`; logical nodes: `{ and: [...] }`, `{ or: [...] }`, `{ nor: [...] }` and `{ not: {...} }`. `fromModelJson` rebuilds the filter through the constructors, so an invalid model fails like a parsed input. `toModelJson` fails with `JSON_OPERANDS_IN_MODEL` if an operand is outside the ECSON model, also with a caller's `codec` (the types and classes registered in it count as part of the model).
 - Declaration: `conformance`.
 
@@ -79,7 +79,7 @@ const matches = createMatcher(filter, { ecson });
 matches({ owner: new Rel("https://example.test/users/1"), price: new Decimal128("10.5") }); // true
 ```
 
-A value of an extension type, in the operand or in the document, at any depth, compares as its ECSON tree read without the codec: by tag and content (`EQUALITY_VALUES`), so a `Rel` equals the same `$rel` kept as an unknown tag; a `Decimal128` is a decimal, compared and ordered by numeric value (`EQUALITY_DECIMAL`, `ORDER_TYPES`). Other extension types have no order: as a range operand they fail with `ORDER_TYPES`, and as a field value they never match a range. `condition(path, op, operand, ecson?)`, `elementCondition` and `checkCondition(c, ecson?)` take the codec too. Without the codec, an extension value that is a class object stays outside the core model and fails with `JSON_OPERANDS_IN_MODEL`; with it, a value that the codec does not know still fails. The translators (MongoDB, PostgreSQL, Notion) take no codec yet.
+A value of an extension type, in the operand or in the document, at any depth, compares as its ECSON tree read without the codec: by tag and content (`EQUALITY_VALUES`), so a `Rel` equals the same `$rel` kept as an unknown tag; a `Decimal128` is a decimal, compared and ordered by numeric value (`EQUALITY_DECIMAL`, `ORDER_TYPES`). Other extension types have no order: as a range operand they fail with `ORDER_TYPES`, and as a field value they never match a range. `condition(path, op, operand, ecson?)`, `elementCondition` and `checkCondition(c, ecson?)` take the codec too. Without the codec, an extension value that is a class object stays outside the core model and fails with `JSON_OPERANDS_IN_MODEL`; with it, a value that the codec does not know still fails.
 
 ## Conformance
 
@@ -89,6 +89,6 @@ A value of an extension type, in the operand or in the document, at any depth, c
 { spec: "unquery", version: "0.1.0", level: "Core", sets: ["Array", "Regex"] }
 ```
 
-Level **Core** plus the operator sets **Array** (`@all`, `@size`, `@elemMatch`) and **Regex** (`@regex`, interpreted as ECMAScript, `REGEX_DIALECT`; the `d` and `g` flags are ignored and `y` anchors the match to the start of the string, `REGEX_FLAGS`). The **Geospatial** set is not supported: the operands of `@geoWithin`, `@geoIntersects` and `@near` are validated as GeoJSON (`GEO_GEOJSON`; an empty geometry fails with `GEO_GEOJSON_EMPTY`), but the evaluator fails with `OPS_UNSUPPORTED_FAIL` when evaluating them, and `assertSupported` does the same for the translators.
+Level **Core** plus the operator sets **Array** (`@all`, `@size`, `@elemMatch`) and **Regex** (`@regex`, interpreted as ECMAScript, `REGEX_DIALECT`; the `d` and `g` flags are ignored and `y` anchors the match to the start of the string, `REGEX_FLAGS`). The **Geospatial** set is not supported: the operands of `@geoWithin`, `@geoIntersects` and `@near` are validated as GeoJSON (`GEO_GEOJSON`; an empty geometry fails with `GEO_GEOJSON_EMPTY`), but the evaluator fails with `OPS_UNSUPPORTED_FAIL` when evaluating them, and `assertSupported` does the same for any consumer with its own list of operators.
 
 The conformance vectors are in `conformance/vectors/core/`, and the coverage table by rule in `conformance/COVERAGE.md`. Run `npm run test:node` at the root to execute them together with the unit tests.
