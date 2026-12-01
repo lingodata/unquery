@@ -29,7 +29,7 @@ export interface VectorFile {
 export interface LoadedVectorFile extends VectorFile {
   /** Path relative to the conformance directory, with forward slashes. */
   file: string;
-  /** Directory under conformance/vectors/ (core, mongodb, postgres, notion); coverage column. */
+  /** Directory under conformance/vectors/ (only `core` for now, D48); coverage column. */
   target: string;
 }
 
