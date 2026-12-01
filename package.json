@@ -21,7 +21,9 @@
     "verify": "bun scripts/release.ts verify --all"
   },
   "devDependencies": {
+    "@ecson/bson": "^0.1.1",
     "@ecson/core": "^0.1.0",
+    "@ecson/references": "^0.1.1",
     "@electric-sql/pglite": "^0.5.16",
     "@types/node": "^24",
     "typescript": "^7.0.2"
