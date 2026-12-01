@@ -32,7 +32,7 @@ toModelJson(b); // JSON form of the model (D06)
 - Paths: `parsePath` and `formatPath` (dot notation from section 1.2 of the spec).
 - Parsing: `parseJsonFilter(text or object, options?)`, `parseSqlFilter(text, options?)` and `parseQueryString(text or URLSearchParams, options?)`. The last one returns `{ filter, controls }`, where `controls` lists the parameters that start with `@` (`known` tells whether they are known; the `strict` option turns unknown ones into an error).
 - Validation: `checkCondition(condition)` revalidates a hand-built condition, including whether the operand is in the ECSON model (`JSON_OPERANDS_IN_MODEL`); the evaluator and the translators call it on every condition.
-- Evaluation: `evaluate(filter, document)`, `createMatcher(filter)`, `candidates`, `evaluatorOperators`, `typeOf`, `valuesEqual`, `compareValues` and `MISSING`.
+- Evaluation: `evaluate(filter, document, options?)`, `createMatcher(filter, options?)` (`options.ecson`: the codec for extension types, see "Extension types in the evaluator"), `candidates`, `evaluatorOperators`, `typeOf`, `valuesEqual`, `compareValues` and `MISSING`.
 - Security: `checkLimits(filter, limits)`, `assertReadable(filter, canRead)` and `assertBuiltinDepth(filter)` (iteratively checks the built-in ceiling of 256 levels, D20; `createMatcher`, `evaluate`, `toModelJson` and the translators call it before walking the filter, so a hand-built filter with 200,000 levels fails with `SEC_LIMITS_FAIL` instead of overflowing the stack); the same options apply to the parsers (see below).
 - Model in JSON: `toModelJson(filter, codec?)` and `fromModelJson(json, codec?)`. Condition: `{ path: ["a", "b"], op: "gt", operand: <ECSON tree> }`; logical nodes: `{ and: [...] }`, `{ or: [...] }`, `{ nor: [...] }` and `{ not: {...} }`. `fromModelJson` rebuilds the filter through the constructors, so an invalid model fails like a parsed input. `toModelJson` fails with `JSON_OPERANDS_IN_MODEL` if an operand is outside the ECSON model, also with a caller's `codec` (the types and classes registered in it count as part of the model).
 - Declaration: `conformance`.
@@ -61,6 +61,25 @@ An exceeded limit fails with `SEC_LIMITS_FAIL`; the filter is never truncated or
 The operands of filters in JSON syntax and of the JSON values in the query string are read as ECSON trees: `{"$date": "2024-01-01T00:00:00.000Z"}` becomes `Date`, `{"$bigint": "10"}` becomes `bigint`, and so on; `{"$$price": 1}` is the object `{ "$price": 1 }`. In SQL syntax, the `TIMESTAMP '...'` and `DATE '...'` literals go through the same decoding point. The `ecson` option takes a codec from `@ecson/core` for extension types. Without native `Temporal` in the environment (Node 24 and Bun), the Temporal types arrive as `OpaqueTemporal`, text validated only by the syntax of the type (D29, D30). A tree that is not JSON, or a JSON number that overflows to infinity (`1e999`), fails with `JSON_OPERANDS_ECSON`.
 
 An operand that ECSON would only serialize with loss (function, instance of an untagged class, wrapped primitive such as `new String("x")`, object with a symbol key, at any depth) makes the filter fail with `JSON_OPERANDS_IN_MODEL` (category `operand`) when it is evaluated (`evaluate`, `createMatcher`), translated (MongoDB, PostgreSQL, Notion) or converted (`toModelJson`). It never becomes `null` and is never omitted: `{ a: fn }` does not become `{}`, and a function does not become `null`, which in `eq` would match missing fields. `condition()` does not check this when building the condition (D35). A value that ECSON cannot serialize at all (circular reference, well-known symbol such as `Symbol.iterator`) fails with `JSON_OPERANDS_ECSON`.
+
+### Extension types in the evaluator (D47)
+
+With a codec for extension types (`@ecson/bson`, `@ecson/references`, application types), give the same codec to the parser and to the evaluator:
+
+```ts
+import { createCodec } from "@ecson/core";
+import { bson, Decimal128 } from "@ecson/bson";
+import { references, Rel } from "@ecson/references";
+import { createMatcher, parseJsonFilter } from "@unquery/core";
+
+const ecson = createCodec({ types: [bson, references] });
+const filter = parseJsonFilter({ owner: { $rel: "https://example.test/users/1" }, price: { "@gt": { $numberDecimal: "9.99" } } }, { ecson });
+const matches = createMatcher(filter, { ecson });
+
+matches({ owner: new Rel("https://example.test/users/1"), price: new Decimal128("10.5") }); // true
+```
+
+A value of an extension type, in the operand or in the document, at any depth, compares as its ECSON tree read without the codec: by tag and content (`EQUALITY_VALUES`), so a `Rel` equals the same `$rel` kept as an unknown tag; a `Decimal128` is a decimal, compared and ordered by numeric value (`EQUALITY_DECIMAL`, `ORDER_TYPES`). Other extension types have no order: as a range operand they fail with `ORDER_TYPES`, and as a field value they never match a range. `condition(path, op, operand, ecson?)`, `elementCondition` and `checkCondition(c, ecson?)` take the codec too. Without the codec, an extension value that is a class object stays outside the core model and fails with `JSON_OPERANDS_IN_MODEL`; with it, a value that the codec does not know still fails. The translators (MongoDB, PostgreSQL, Notion) take no codec yet.
 
 ## Conformance
 

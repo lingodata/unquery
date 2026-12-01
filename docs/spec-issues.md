@@ -272,6 +272,7 @@ Format: file, rule, problem, adopted interpretation, proposal.
 - **Problem:** with the `@ecson/bson` codec in the parser (`ParseOptions.ecson`), `{"$numberDecimal": "1.0"}` becomes a `Decimal128` instance. The evaluator and the translators check the operand against the central ECSON model (D35), where this instance is an object of an untagged class, so the filter fails with `JSON_OPERANDS_IN_MODEL`. Only the unknown tag of the default codec reaches the `decimal` type (D38).
 - **Interpretation:** it stays as it is (coordinator decision): decimals work with the default codec; with the `@ecson/bson` codec, they fail explicitly, never silently.
 - **Proposal:** decide how implementations without a codec recognize official extension types (for example, the core knowing `Decimal128` from `@ecson/bson`, or the evaluator and translators accepting a codec).
+- **Status:** resolved in the evaluator by the library on 2026-12-01 (D47), with no spec change: `createMatcher`/`evaluate` accept the caller's codec (`{ ecson }`) and read a `Decimal128` as the decimal of `EQUALITY_DECIMAL` (equality and order by value); `condition()` with the codec accepts it as a range operand. The translators take no codec yet and keep failing explicitly with `JSON_OPERANDS_IN_MODEL`.
 
 ## S35 `eq undefined` on a path that crosses an array
 
