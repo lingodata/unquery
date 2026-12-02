@@ -10,6 +10,7 @@
 //   bun scripts/release.ts verify  [--packages a,b] [--all]          build, typecheck, tests, conformance (--all: local)
 //   bun scripts/release.ts publish [--packages a,b] [--dry-run]      (CI) bun pm pack, checks, npm publish
 //       the packed package.json has no source condition (customConditions of tsconfig.base.json): it points at src/
+//       and its workspace: dependencies are the versions of this checkout (bun pm pack would take bun.lock's)
 //
 // A package can be installed when its dependencies on the other repos are already on npm. Packages that cannot
 // (and the ones that depend on them) are left out of the workspace for the run; asking to publish one of them fails.
@@ -238,6 +239,8 @@ function checkTarball(pkg: Pkg, tarball: string, condition: string) {
   const local = depsOf(manifest).filter((d) => LOCAL_SPEC.test(d.spec));
   if (local.length > 0) fail(`${pkg.name}: packed package.json still has ${local.map((d) => `${d.name}@${d.spec}`).join(', ')}`);
   if (manifest.version !== pkg.manifest.version) fail(`${pkg.name}: packed version ${manifest.version}`);
+  const stale = depsOf(manifest).filter((d) => LOCAL.has(d.name) && d.spec.replace(/^[\^~]/, '') !== PKGS.find((p) => p.name === d.name)!.manifest.version);
+  if (stale.length > 0) fail(`${pkg.name}: packed package.json has ${stale.map((d) => `${d.name}@${d.spec}`).join(', ')}, not the versions of this checkout`);
   const files = capture('tar', ['-tzf', tarball]).out.split('\n').map((f) => f.replace(/^package\//, ''));
   const extra = files.filter((f) => !/^(package\.json|README\.md|LICENSE|dist\/.+)$/.test(f));
   if (extra.length > 0) fail(`${pkg.name}: unexpected files in the tarball: ${extra.join(', ')}`);
@@ -274,6 +277,13 @@ function publish(p: ReturnType<typeof plan>, dryRun: boolean) {
     try {
       const manifest = readJson(pkg.path);
       if (manifest.exports !== undefined) manifest.exports = withoutCondition(manifest.exports, condition);
+      // bun pm pack writes the version recorded in bun.lock for workspace: ranges, which may be stale.
+      for (const key of DEP_KEYS) {
+        for (const [name, spec] of Object.entries(manifest[key] ?? {})) {
+          const local = PKGS.find((p) => p.name === name);
+          if (local && spec.startsWith('workspace:')) manifest[key]![name] = `${{ '^': '^', '~': '~' }[spec.slice(10)] ?? ''}${local.manifest.version}`;
+        }
+      }
       writeJson(pkg.path, manifest);
       run('bun', ['pm', 'pack', '--destination', out, '--quiet'], cwd);
     } finally {
