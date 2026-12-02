@@ -26,13 +26,13 @@ Rules: 83. Covered: 68. Skipped only: 0. No vector: 0. Not testable: 5. Optional
 | NULL_UNDEFINED_ELEMENT | MUST | 01-query-model.md | covered | 10 | 0 | 10 (0) |
 | NULL_NE | MUST | 01-query-model.md | covered | 18 | 0 | 18 (0) |
 | NULL_RANGE | MUST | 01-query-model.md | covered | 8 | 0 | 8 (0) |
-| NO_COERCION | MUST | 01-query-model.md | covered | 24 | 0 | 24 (0) |
+| NO_COERCION | MUST | 01-query-model.md | covered | 25 | 0 | 25 (0) |
 | PROVIDER_EXACT_OR_FAIL | MUST | 01-query-model.md | provider rule, no provider in this repository | 0 | 0 | 0 (0) |
-| EQUALITY_VALUES | MUST | 01-query-model.md | covered | 30 | 0 | 30 (0) |
+| EQUALITY_VALUES | MUST | 01-query-model.md | covered | 45 | 0 | 45 (0) |
 | EQUALITY_NUMBERS | MUST | 01-query-model.md | covered | 6 | 0 | 6 (0) |
 | EQUALITY_ZONED | MUST | 01-query-model.md | covered | 4 | 0 | 4 (0) |
 | EQUALITY_DECIMAL | MUST | 01-query-model.md | covered | 32 | 0 | 32 (0) |
-| ORDER_TYPES | MUST | 01-query-model.md | covered | 41 | 0 | 41 (0) |
+| ORDER_TYPES | MUST | 01-query-model.md | covered | 44 | 0 | 44 (0) |
 | ORDER_TEMPORAL | MUST | 01-query-model.md | covered | 11 | 0 | 11 (0) |
 | ORDER_UNORDERABLE | MUST | 01-query-model.md | covered | 8 | 0 | 8 (0) |
 | TYPE_UNSUPPORTED_FAIL | MUST | 01-query-model.md | provider rule, no provider in this repository | 0 | 0 | 0 (0) |
@@ -63,8 +63,8 @@ Rules: 83. Covered: 68. Skipped only: 0. No vector: 0. Not testable: 5. Optional
 | JSON_EMPTY_FILTER | MUST | 02-json-syntax.md | covered | 4 | 0 | 4 (0) |
 | JSON_OPERATOR_OBJECT | MUST | 02-json-syntax.md | covered | 14 | 0 | 14 (0) |
 | JSON_IMPLICIT_EQ | MUST | 02-json-syntax.md | covered | 7 | 0 | 7 (0) |
-| JSON_OPERANDS_ECSON | MUST | 02-json-syntax.md | covered | 14 | 0 | 14 (0) |
-| JSON_OPERANDS_IN_MODEL | MUST | 02-json-syntax.md | covered | 37 | 0 | 37 (0) |
+| JSON_OPERANDS_ECSON | MUST | 02-json-syntax.md | covered | 17 | 0 | 17 (0) |
+| JSON_OPERANDS_IN_MODEL | MUST | 02-json-syntax.md | covered | 40 | 0 | 40 (0) |
 | SQL_PARSE | MUST | 03-sql-syntax.md | covered | 48 | 0 | 48 (0) |
 | SQL_NO_PASSTHROUGH | MUST NOT | 03-sql-syntax.md | not testable | 0 | 0 | 0 (0) |
 | SQL_REJECT | MUST | 03-sql-syntax.md | covered | 48 | 0 | 48 (0) |

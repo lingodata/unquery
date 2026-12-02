@@ -1,0 +1,212 @@
+{
+  "format": 1,
+  "spec": "unquery",
+  "specVersion": "0.1.0",
+  "title": "$rel and $error with the References and Error type sets turned off (D49)",
+  "descriptions": {
+    "note": "The file declares no typeSets, so the runner gives the parsers and the evaluator a codec with the core type set only (createCodec({ typeSets: { references: false, error: false } })): $rel and $error are unknown tags, and a Rel or an error is an object of a class the codec does not know."
+  },
+  "cases": [
+    {
+      "name": "$rel is an unknown tag equal to the same tag",
+      "rule": "EQUALITY_VALUES",
+      "op": "evaluate",
+      "input": {
+        "filter": {
+          "owner": {
+            "$rel": "https://example.test/users/alice"
+          }
+        },
+        "doc": {
+          "type": "object",
+          "value": {
+            "owner": {
+              "type": "unknown",
+              "tag": "$rel",
+              "value": "https://example.test/users/alice"
+            }
+          }
+        }
+      },
+      "expect": true
+    },
+    {
+      "name": "$rel does not match a Rel document value",
+      "rule": "EQUALITY_VALUES",
+      "op": "evaluate",
+      "input": {
+        "filter": {
+          "owner": {
+            "$rel": "https://example.test/users/alice"
+          }
+        },
+        "doc": {
+          "type": "object",
+          "value": {
+            "owner": {
+              "type": "rel",
+              "value": "https://example.test/users/alice"
+            }
+          }
+        }
+      },
+      "expect": false
+    },
+    {
+      "name": "$error is an unknown tag equal to the same tag",
+      "rule": "EQUALITY_VALUES",
+      "op": "evaluate",
+      "input": {
+        "filter": {
+          "e": {
+            "$error": {
+              "name": "Error",
+              "message": "x"
+            }
+          }
+        },
+        "doc": {
+          "type": "object",
+          "value": {
+            "e": {
+              "type": "unknown",
+              "tag": "$error",
+              "value": {
+                "message": "x",
+                "name": "Error"
+              }
+            }
+          }
+        }
+      },
+      "expect": true
+    },
+    {
+      "name": "$error does not match an error document value",
+      "rule": "EQUALITY_VALUES",
+      "op": "evaluate",
+      "input": {
+        "filter": {
+          "e": {
+            "$error": {
+              "name": "Error",
+              "message": "x"
+            }
+          }
+        },
+        "doc": {
+          "type": "object",
+          "value": {
+            "e": {
+              "type": "error",
+              "name": "Error",
+              "message": "x"
+            }
+          }
+        }
+      },
+      "expect": false
+    },
+    {
+      "name": "a $rel range operand fails",
+      "rule": "ORDER_TYPES",
+      "op": "evaluate",
+      "input": {
+        "filter": {
+          "owner": {
+            "@gt": {
+              "$rel": "https://example.test/users/alice"
+            }
+          }
+        },
+        "doc": {
+          "type": "object",
+          "value": {
+            "owner": {
+              "type": "unknown",
+              "tag": "$rel",
+              "value": "https://example.test/users/alice"
+            }
+          }
+        }
+      },
+      "error": {
+        "rule": "ORDER_TYPES",
+        "category": "operand"
+      }
+    },
+    {
+      "name": "$rel is read as an unknown tag",
+      "rule": "JSON_OPERANDS_ECSON",
+      "op": "parseJson",
+      "input": {
+        "owner": {
+          "$rel": "https://example.test/users/alice"
+        }
+      },
+      "expect": {
+        "path": [
+          "owner"
+        ],
+        "op": "eq",
+        "operand": {
+          "type": "unknown",
+          "tag": "$rel",
+          "value": "https://example.test/users/alice"
+        }
+      }
+    },
+    {
+      "name": "a Rel operand is outside the model",
+      "rule": "JSON_OPERANDS_IN_MODEL",
+      "op": "evaluateModel",
+      "input": {
+        "filter": {
+          "path": [
+            "owner"
+          ],
+          "op": "eq",
+          "operand": {
+            "type": "rel",
+            "value": "https://example.test/users/alice"
+          }
+        },
+        "doc": {
+          "type": "object",
+          "value": {
+            "owner": {
+              "type": "rel",
+              "value": "https://example.test/users/alice"
+            }
+          }
+        }
+      },
+      "error": {
+        "rule": "JSON_OPERANDS_IN_MODEL",
+        "category": "operand"
+      }
+    },
+    {
+      "name": "an error operand is outside the model",
+      "rule": "JSON_OPERANDS_IN_MODEL",
+      "op": "toModelJson",
+      "input": {
+        "path": [
+          "e"
+        ],
+        "op": "in",
+        "operand": [
+          {
+            "type": "error",
+            "name": "Error",
+            "message": "x"
+          }
+        ]
+      },
+      "error": {
+        "rule": "JSON_OPERANDS_IN_MODEL",
+        "category": "operand"
+      }
+    }
+  ]
+}

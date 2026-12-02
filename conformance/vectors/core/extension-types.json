@@ -8,7 +8,7 @@
     "references"
   ],
   "descriptions": {
-    "note": "Every case loads the bson and references type sets: the runner gives the parsers and the evaluator a codec with them. Host value descriptions of ECSON's vector files: { \"type\": \"rel\", \"value\": <JSON> } is a Rel, { \"type\": \"bson.decimal128\", \"value\": \"9.99\" } a Decimal128 and { \"type\": \"bson.objectId\", \"hex\": \"...\" } an ObjectId. A value of an extension type compares as its ECSON tree read without the codec: by tag and content, and $numberDecimal by numeric value."
+    "note": "Every case loads the bson and references type sets: the runner gives the parsers and the evaluator a codec with exactly them (Error turned off, D49). Host value descriptions of ECSON's vector files: { \"type\": \"rel\", \"value\": <JSON> } is a Rel, { \"type\": \"bson.decimal128\", \"value\": \"9.99\" } a Decimal128 and { \"type\": \"bson.objectId\", \"hex\": \"...\" } an ObjectId. A value of an extension type compares as its ECSON tree read without the codec: by tag and content, and $numberDecimal by numeric value."
   },
   "cases": [
     {"name": "eq matches the same Rel", "rule": "EQUALITY_VALUES", "op": "evaluate", "input": {"filter": {"owner": {"$rel": "https://example.test/users/alice"}}, "doc": {"type": "object", "value": {"owner": {"type": "rel", "value": "https://example.test/users/alice"}}}}, "expect": true},

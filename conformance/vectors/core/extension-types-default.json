@@ -1,0 +1,440 @@
+{
+  "format": 1,
+  "spec": "unquery",
+  "specVersion": "0.1.0",
+  "title": "Values of the References and Error type sets with the default codec (D49)",
+  "typeSets": [
+    "references",
+    "error"
+  ],
+  "descriptions": {
+    "note": "The file declares exactly the References and Error sets, which every @ecson/core codec has on by default, so the runner gives no codec to the parsers and the evaluator (the path without a codec). Host value descriptions of ECSON's vector files: { \"type\": \"rel\", \"value\": <JSON> } is a Rel and { \"type\": \"error\", \"name\", \"message\", \"cause\"?, \"props\"? } a native error. A value of these sets compares as its ECSON tree read with the core type set only: by tag and content."
+  },
+  "cases": [
+    {
+      "name": "eq matches the same Rel",
+      "rule": "EQUALITY_VALUES",
+      "op": "evaluate",
+      "input": {
+        "filter": {
+          "owner": {
+            "$rel": "https://example.test/users/alice"
+          }
+        },
+        "doc": {
+          "type": "object",
+          "value": {
+            "owner": {
+              "type": "rel",
+              "value": "https://example.test/users/alice"
+            }
+          }
+        }
+      },
+      "expect": true
+    },
+    {
+      "name": "eq does not match another Rel",
+      "rule": "EQUALITY_VALUES",
+      "op": "evaluate",
+      "input": {
+        "filter": {
+          "owner": {
+            "$rel": "https://example.test/users/alice"
+          }
+        },
+        "doc": {
+          "type": "object",
+          "value": {
+            "owner": {
+              "type": "rel",
+              "value": "https://example.test/users/bob"
+            }
+          }
+        }
+      },
+      "expect": false
+    },
+    {
+      "name": "a Rel is not equal to its URI string",
+      "rule": [
+        "EQUALITY_VALUES",
+        "NO_COERCION"
+      ],
+      "op": "evaluate",
+      "input": {
+        "filter": {
+          "owner": {
+            "$rel": "https://example.test/users/alice"
+          }
+        },
+        "doc": {
+          "type": "object",
+          "value": {
+            "owner": "https://example.test/users/alice"
+          }
+        }
+      },
+      "expect": false
+    },
+    {
+      "name": "a Rel equals the same $rel kept as an unknown tag",
+      "rule": "EQUALITY_VALUES",
+      "op": "evaluate",
+      "input": {
+        "filter": {
+          "owner": {
+            "$rel": "https://example.test/users/alice"
+          }
+        },
+        "doc": {
+          "type": "object",
+          "value": {
+            "owner": {
+              "type": "unknown",
+              "tag": "$rel",
+              "value": "https://example.test/users/alice"
+            }
+          }
+        }
+      },
+      "expect": true
+    },
+    {
+      "name": "in finds a Rel in the list",
+      "rule": "EQUALITY_VALUES",
+      "op": "evaluate",
+      "input": {
+        "filter": {
+          "owner": {
+            "@in": [
+              {
+                "$rel": "https://example.test/users/bob"
+              },
+              {
+                "$rel": "https://example.test/users/alice"
+              }
+            ]
+          }
+        },
+        "doc": {
+          "type": "object",
+          "value": {
+            "owner": {
+              "type": "rel",
+              "value": "https://example.test/users/alice"
+            }
+          }
+        }
+      },
+      "expect": true
+    },
+    {
+      "name": "object equality compares a Rel member",
+      "rule": "EQUALITY_VALUES",
+      "op": "evaluate",
+      "input": {
+        "filter": {
+          "meta": {
+            "by": {
+              "$rel": "https://example.test/users/alice"
+            },
+            "n": 1
+          }
+        },
+        "doc": {
+          "type": "object",
+          "value": {
+            "meta": {
+              "type": "object",
+              "value": {
+                "n": 1,
+                "by": {
+                  "type": "rel",
+                  "value": "https://example.test/users/alice"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expect": true
+    },
+    {
+      "name": "a Rel range operand fails",
+      "rule": "ORDER_TYPES",
+      "op": "evaluate",
+      "input": {
+        "filter": {
+          "owner": {
+            "@gt": {
+              "$rel": "https://example.test/users/alice"
+            }
+          }
+        },
+        "doc": {
+          "type": "object",
+          "value": {
+            "owner": {
+              "type": "rel",
+              "value": "https://example.test/users/alice"
+            }
+          }
+        }
+      },
+      "error": {
+        "rule": "ORDER_TYPES",
+        "category": "operand"
+      }
+    },
+    {
+      "name": "eq matches the same error",
+      "rule": "EQUALITY_VALUES",
+      "op": "evaluate",
+      "input": {
+        "filter": {
+          "e": {
+            "$error": {
+              "name": "TypeError",
+              "message": "bad input"
+            }
+          }
+        },
+        "doc": {
+          "type": "object",
+          "value": {
+            "e": {
+              "type": "error",
+              "name": "TypeError",
+              "message": "bad input"
+            }
+          }
+        }
+      },
+      "expect": true
+    },
+    {
+      "name": "an error of another class is not equal",
+      "rule": "EQUALITY_VALUES",
+      "op": "evaluate",
+      "input": {
+        "filter": {
+          "e": {
+            "$error": {
+              "name": "TypeError",
+              "message": "bad input"
+            }
+          }
+        },
+        "doc": {
+          "type": "object",
+          "value": {
+            "e": {
+              "type": "error",
+              "name": "RangeError",
+              "message": "bad input"
+            }
+          }
+        }
+      },
+      "expect": false
+    },
+    {
+      "name": "an error with another message is not equal",
+      "rule": "EQUALITY_VALUES",
+      "op": "evaluate",
+      "input": {
+        "filter": {
+          "e": {
+            "$error": {
+              "name": "Error",
+              "message": "a"
+            }
+          }
+        },
+        "doc": {
+          "type": "object",
+          "value": {
+            "e": {
+              "type": "error",
+              "name": "Error",
+              "message": "b"
+            }
+          }
+        }
+      },
+      "expect": false
+    },
+    {
+      "name": "the cause takes part in error equality",
+      "rule": "EQUALITY_VALUES",
+      "op": "evaluate",
+      "input": {
+        "filter": {
+          "e": {
+            "$error": {
+              "name": "Error",
+              "message": "x",
+              "cause": 1
+            }
+          }
+        },
+        "doc": {
+          "type": "object",
+          "value": {
+            "e": {
+              "type": "error",
+              "name": "Error",
+              "message": "x",
+              "cause": 2
+            }
+          }
+        }
+      },
+      "expect": false
+    },
+    {
+      "name": "an error equals the same $error kept as an unknown tag",
+      "rule": "EQUALITY_VALUES",
+      "op": "evaluate",
+      "input": {
+        "filter": {
+          "e": {
+            "$error": {
+              "name": "Error",
+              "message": "x"
+            }
+          }
+        },
+        "doc": {
+          "type": "object",
+          "value": {
+            "e": {
+              "type": "unknown",
+              "tag": "$error",
+              "value": {
+                "name": "Error",
+                "message": "x"
+              }
+            }
+          }
+        }
+      },
+      "expect": true
+    },
+    {
+      "name": "an error range operand fails",
+      "rule": "ORDER_TYPES",
+      "op": "evaluate",
+      "input": {
+        "filter": {
+          "e": {
+            "@lte": {
+              "$error": {
+                "name": "Error",
+                "message": "x"
+              }
+            }
+          }
+        },
+        "doc": {
+          "type": "object",
+          "value": {
+            "e": {
+              "type": "error",
+              "name": "Error",
+              "message": "x"
+            }
+          }
+        }
+      },
+      "error": {
+        "rule": "ORDER_TYPES",
+        "category": "operand"
+      }
+    },
+    {
+      "name": "$rel is read as a Rel",
+      "rule": "JSON_OPERANDS_ECSON",
+      "op": "parseJson",
+      "input": {
+        "owner": {
+          "$rel": "https://example.test/users/alice"
+        }
+      },
+      "expect": {
+        "path": [
+          "owner"
+        ],
+        "op": "eq",
+        "operand": {
+          "type": "rel",
+          "value": "https://example.test/users/alice"
+        }
+      }
+    },
+    {
+      "name": "$error is read as an error",
+      "rule": "JSON_OPERANDS_ECSON",
+      "op": "parseJson",
+      "input": {
+        "e": {
+          "$error": {
+            "name": "URIError",
+            "message": "x"
+          }
+        }
+      },
+      "expect": {
+        "path": [
+          "e"
+        ],
+        "op": "eq",
+        "operand": {
+          "type": "error",
+          "name": "URIError",
+          "message": "x"
+        }
+      }
+    },
+    {
+      "name": "a Rel and an error are written as $rel and $error",
+      "rule": "JSON_OPERANDS_IN_MODEL",
+      "op": "toModelJson",
+      "input": {
+        "path": [
+          "a"
+        ],
+        "op": "in",
+        "operand": [
+          {
+            "type": "rel",
+            "value": "https://example.test/users/alice"
+          },
+          {
+            "type": "error",
+            "name": "Error",
+            "message": "x"
+          }
+        ]
+      },
+      "expect": {
+        "path": [
+          "a"
+        ],
+        "op": "in",
+        "operand": [
+          {
+            "$rel": "https://example.test/users/alice"
+          },
+          {
+            "$error": {
+              "name": "Error",
+              "message": "x"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
