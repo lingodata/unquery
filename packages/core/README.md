@@ -62,24 +62,33 @@ The operands of filters in JSON syntax and of the JSON values in the query strin
 
 An operand that ECSON would only serialize with loss (function, instance of an untagged class, wrapped primitive such as `new String("x")`, object with a symbol key, at any depth) makes the filter fail with `JSON_OPERANDS_IN_MODEL` (category `operand`) when it is evaluated (`evaluate`, `createMatcher`) or converted (`toModelJson`). It never becomes `null` and is never omitted: `{ a: fn }` does not become `{}`, and a function does not become `null`, which in `eq` would match missing fields. `condition()` does not check this when building the condition (D35). A value that ECSON cannot serialize at all (circular reference, well-known symbol such as `Symbol.iterator`) fails with `JSON_OPERANDS_ECSON`.
 
-### Extension types in the evaluator (D47)
+### Extension types in the evaluator (D47, D49)
 
-With a codec for extension types (`@ecson/bson`, `@ecson/references`, application types), give the same codec to the parser and to the evaluator:
+`@ecson/core` has the References (`$rel`, `Rel`) and Error (`$error`) type sets on by default. Without a codec, `{"$rel": "..."}` becomes a `Rel` and `{"$error": {...}}` an `Error` of the class named by `name`, and both are in the model:
 
 ```ts
-import { createCodec } from "@ecson/core";
+import { Rel } from "@ecson/core";
+import { evaluate, parseJsonFilter } from "@unquery/core";
+
+const filter = parseJsonFilter({ owner: { $rel: "https://example.test/users/1" }, failure: { $error: { name: "TypeError", message: "bad input" } } });
+evaluate(filter, { owner: new Rel("https://example.test/users/1"), failure: new TypeError("bad input") }); // true
+```
+
+With a codec for other extension types (`@ecson/bson`, application types), give the same codec to the parser and to the evaluator:
+
+```ts
+import { createCodec, Rel } from "@ecson/core";
 import { bson, Decimal128 } from "@ecson/bson";
-import { references, Rel } from "@ecson/references";
 import { createMatcher, parseJsonFilter } from "@unquery/core";
 
-const ecson = createCodec({ types: [bson, references] });
+const ecson = createCodec({ types: [bson] }); // References and Error stay on
 const filter = parseJsonFilter({ owner: { $rel: "https://example.test/users/1" }, price: { "@gt": { $numberDecimal: "9.99" } } }, { ecson });
 const matches = createMatcher(filter, { ecson });
 
 matches({ owner: new Rel("https://example.test/users/1"), price: new Decimal128("10.5") }); // true
 ```
 
-A value of an extension type, in the operand or in the document, at any depth, compares as its ECSON tree read without the codec: by tag and content (`EQUALITY_VALUES`), so a `Rel` equals the same `$rel` kept as an unknown tag; a `Decimal128` is a decimal, compared and ordered by numeric value (`EQUALITY_DECIMAL`, `ORDER_TYPES`). Other extension types have no order: as a range operand they fail with `ORDER_TYPES`, and as a field value they never match a range. `condition(path, op, operand, ecson?)`, `elementCondition` and `checkCondition(c, ecson?)` take the codec too. Without the codec, an extension value that is a class object stays outside the core model and fails with `JSON_OPERANDS_IN_MODEL`; with it, a value that the codec does not know still fails.
+A value of an extension type known to the codec (without a codec, of the References and Error sets), in the operand or in the document, at any depth, compares as its ECSON tree read with the core type set only: by tag and content (`EQUALITY_VALUES`), so a `Rel` equals the same `$rel` kept as an unknown tag, and an `Error` equals another of the same class, message, cause and properties; a `Decimal128` is a decimal, compared and ordered by numeric value (`EQUALITY_DECIMAL`, `ORDER_TYPES`). Other extension types have no order: as a range operand they fail with `ORDER_TYPES`, and as a field value they never match a range. `condition(path, op, operand, ecson?)`, `elementCondition` and `checkCondition(c, ecson?)` take the codec too. A value that the codec does not know still fails with `JSON_OPERANDS_IN_MODEL`. With a codec that turns the sets off (`createCodec({ typeSets: { references: false, error: false } })`), `$rel` and `$error` are unknown tags and a `Rel` or an `Error` is outside the model, as in 0.1.x.
 
 ## Conformance
 

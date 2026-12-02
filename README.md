@@ -64,7 +64,7 @@ At the repository root (Node 24 or higher; Bun 1.2.19 for `test:bun`):
 
 ## How `@ecson/core` is consumed
 
-UnQuery operands are ECSON values (numbers, `$bigint`, `$date`, `$instant`, Temporal types and so on), read and written by `@ecson/core` (D21). It is an npm dependency (`^0.1.0`), declared in `packages/core/package.json` and in `devDependencies` of the root `package.json`.
+UnQuery operands are ECSON values (numbers, `$bigint`, `$date`, `$instant`, Temporal types and so on), read and written by `@ecson/core` (D21). It is an npm dependency (`^0.2.0`), declared in `packages/core/package.json` and in `devDependencies` of the root `package.json`. Since ECSON 0.2.0 its default codec also has the References (`$rel`) and Error (`$error`) type sets, so UnQuery reads `$rel` as a `Rel` and `$error` as an `Error` without a codec (D49); `@ecson/bson` (`^0.2.0`) is a development dependency of the tests and the conformance runner.
 
 Until the packages are on npm, and to test changes across repositories, `bun install` does not resolve the packages of the other LingoData repositories. Use `bun run link-local` (`scripts/link-local.sh`): it installs the dependencies from the registry, links the packages of the other repositories by symbolic links from neighboring copies and builds them. UnQuery needs ECSON, by default in `../ecson`; the path can be changed with the variable `ECSON_DIR` (`ESTYPE_DIR` and `UNQUERY_DIR` apply to the other repositories). `package.json` and `bun.lock` do not change, and a later `bun install` undoes the links.
 
