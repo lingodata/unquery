@@ -4,27 +4,24 @@
     "": {
       "name": "unquery-monorepo",
       "devDependencies": {
-        "@ecson/bson": "^0.1.1",
-        "@ecson/core": "^0.1.0",
-        "@ecson/references": "^0.1.1",
+        "@ecson/bson": "^0.2.0",
+        "@ecson/core": "^0.2.0",
         "@types/node": "^24",
         "typescript": "^7.0.2",
       },
     },
     "packages/core": {
       "name": "@unquery/core",
-      "version": "0.1.2",
+      "version": "0.1.3",
       "dependencies": {
-        "@ecson/core": "^0.1.0",
+        "@ecson/core": "^0.2.0",
       },
     },
   },
   "packages": {
-    "@ecson/bson": ["@ecson/bson@0.1.1", "", { "dependencies": { "@ecson/core": "^0.1.0" } }, "sha512-o0P07eLWu01YHFV8gL2wGML3FVO9g3OnVXTnZMGh8MDiYjnIwHadmSFEUEDH79ggc9jcZvQMToAPvTgEWKJEjw=="],
+    "@ecson/bson": ["@ecson/bson@0.2.0", "", { "dependencies": { "@ecson/core": "^0.2.0" } }, "sha512-TW/B+ZvSwTT30z0LUp88LvI7JoGNZ85Jc5HUxGN05pwA9yJLZoOH62RE5boF3FIx2IIENdptwj6f7ZJiTD++PQ=="],
 
-    "@ecson/core": ["@ecson/core@0.1.0", "", {}, "sha512-wuCCzMKdFa8PX8bpSfEIRwSOjbREH8FDS9Doa/W2vlk+AwEMJE1ubVYbnpzXzmZTU6OZb6MCDet5pkHZOkWJZA=="],
-
-    "@ecson/references": ["@ecson/references@0.1.1", "", { "dependencies": { "@ecson/core": "^0.1.0" } }, "sha512-nQrYNhKXDpcPxSEcT89XF5nZCRRpZjrfudDKCoEkr6nZ8aPM04094fUUXRa6P5ZkoMl66WXIt6QtsW3GdOHGew=="],
+    "@ecson/core": ["@ecson/core@0.2.0", "", {}, "sha512-a1npPdPZSM9XH47YnhaWOzts8P0VVDWnMikPpxe0/5w+TtkQaqkPVXPiK/riADVvQ6Dldjf0lK6olv3rp7aDXA=="],
 
     "@types/node": ["@types/node@24.19.2", "", { "dependencies": { "undici-types": ">=7.24.0 <7.24.7" } }, "sha512-93d49wCWJkCyN87MxLpNN6KXPCwFw7bVUg79mGUV1OS40JGWwVCr8n61DXCSqz7CV6/VfPkb7xec7uP2M+QHWQ=="],
 

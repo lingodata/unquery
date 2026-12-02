@@ -1,10 +1,10 @@
 // D47: the evaluator with the caller's codec (`MatchOptions.ecson`): values of extension types compare as
-// their ECSON trees read without the codec (an unknown tag; `$numberDecimal` is a decimal, D38).
+// their ECSON trees read with the core type set only (an unknown tag; `$numberDecimal` is a decimal,
+// D38). D49: without a codec, the default one of `@ecson/core` (References and Error) applies.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createCodec, decode, defineType } from "@ecson/core";
+import { createCodec, decode, defineType, Rel, UnknownTag } from "@ecson/core";
 import { bson, Decimal128, ObjectId } from "@ecson/bson";
-import { references, Rel } from "@ecson/references";
 import {
   checkCondition,
   condition,
@@ -21,7 +21,9 @@ import {
 } from "@unquery/core";
 import { assertCode } from "./helpers.ts";
 
-const codec = createCodec({ types: [bson, references] });
+const codec = createCodec({ types: [bson] }); // References and Error are on by default
+// The core type set only: `$rel` and `$error` stay unknown tags.
+const off = createCodec({ typeSets: { references: false, error: false } });
 const ecson = { ecson: codec };
 const C = (path: string, op: Operator, v: unknown) => condition(parsePath(path), op, v, codec);
 const matches = (filter: Filter, doc: unknown): boolean => evaluate(filter, doc, ecson);
@@ -42,8 +44,8 @@ test("eq and ne compare a Rel by its serialized form", () => {
 
 test("a Rel equals the same $rel read without the codec (an unknown tag)", () => {
   const filter = C("owner", "eq", new Rel(alice));
-  assert.equal(matches(filter, { owner: decode({ $rel: alice }) }), true);
-  assert.equal(matches(filter, { owner: decode({ $rel: bob }) }), false);
+  assert.equal(matches(filter, { owner: off.decode({ $rel: alice }) }), true);
+  assert.equal(matches(filter, { owner: off.decode({ $rel: bob }) }), false);
 });
 
 test("the parser's codec and the matcher's codec work together", () => {
@@ -105,13 +107,38 @@ test("ObjectId compares by its bytes in any case of hex", () => {
   assert.equal(matches(filter, { id: new ObjectId("507f1f77bcf86cd799439012") }), false);
 });
 
-test("without the codec, an extension value stays outside the core model (D35)", () => {
-  const filter = parsed({ owner: { $rel: alice } });
-  assertCode(() => createMatcher(filter), "JSON_OPERANDS_IN_MODEL", "operand");
-  assertCode(() => evaluate(filter, { owner: new Rel(alice) }), "JSON_OPERANDS_IN_MODEL", "operand");
+test("without a codec, Rel and Error are in the default model and compare by their ECSON trees (D49)", () => {
+  const filter = parseJsonFilter({ owner: { $rel: alice } });
+  assert.ok((filter as { operand: unknown }).operand instanceof Rel);
+  assert.equal(evaluate(filter, { owner: new Rel(alice) }), true);
+  assert.equal(evaluate(filter, { owner: new Rel(bob) }), false);
+  assert.equal(evaluate(filter, { owner: off.decode({ $rel: alice }) }), true); // the same tree kept as an unknown tag
+  assert.equal(evaluate(filter, { owner: alice }), false); // NO_COERCION
+  const failed = parseJsonFilter({ e: { $error: { name: "TypeError", message: "x" } } });
+  assert.ok((failed as { operand: unknown }).operand instanceof TypeError);
+  assert.equal(evaluate(failed, { e: new TypeError("x") }), true);
+  assert.equal(evaluate(failed, { e: new Error("x") }), false);
+  assert.equal(evaluate(failed, { e: new TypeError("y") }), false);
+  assert.equal(evaluate(condition(["e"], "in", [new Error("x")]), { e: new Error("x") }), true);
+  assert.deepEqual(toModelJson(condition(["e"], "eq", new Error("x"))), { path: ["e"], op: "eq", operand: { $error: { name: "Error", message: "x" } } });
+  assertCode(() => parseJsonFilter({ owner: { "@gt": { $rel: alice } } }), "ORDER_TYPES", "operand");
+  assertCode(() => condition(["e"], "lt", new Error("x")), "ORDER_TYPES", "operand");
   // The core parser reads $numberDecimal as an unknown tag, which is a decimal (D38); the operator
   // rules without the codec do not know a Decimal128.
   assertCode(() => condition(["p"], "gt", new Decimal128("1")), "ORDER_TYPES", "operand");
+});
+
+test("with References and Error turned off, Rel and Error stay outside the model (D35, D49)", () => {
+  const filter = parseJsonFilter({ owner: { $rel: alice } }, { ecson: off });
+  assert.ok((filter as { operand: unknown }).operand instanceof UnknownTag);
+  assert.equal(evaluate(filter, { owner: off.decode({ $rel: alice }) }, { ecson: off }), true);
+  // A document value of a class the codec does not know compares by identity.
+  assert.equal(evaluate(filter, { owner: new Rel(alice) }, { ecson: off }), false);
+  for (const value of [new Rel(alice), new Error("x")]) {
+    const c = condition(["owner"], "eq", value, off);
+    assertCode(() => createMatcher(c, { ecson: off }), "JSON_OPERANDS_IN_MODEL", "operand");
+    assertCode(() => toModelJson(c, off), "JSON_OPERANDS_IN_MODEL", "operand");
+  }
 });
 
 test("with the codec, a value its codec does not know still fails (JSON_OPERANDS_IN_MODEL)", () => {

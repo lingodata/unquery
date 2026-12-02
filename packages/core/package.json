@@ -45,6 +45,6 @@
     "access": "public"
   },
   "dependencies": {
-    "@ecson/core": "^0.1.0"
+    "@ecson/core": "^0.2.0"
   }
 }

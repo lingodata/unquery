@@ -137,16 +137,17 @@ function toRegExp(operand: unknown): (text: string) => boolean {
 
 // `element`: the condition is part of an elemMatch operand (D37), already validated, and the document
 // is an array element.
-// D47: the caller's codec and the view that reads its extension values (document and operand) as core values.
+// D47, D49: the caller's codec (absent: the default model) and the view that reads its extension values
+// (document and operand) as core values.
 interface Extensions {
-  codec: Codec;
+  codec: Codec | undefined;
   view: ValueView;
 }
 
-function compileCondition(c: Condition, element: boolean, ext: Extensions | undefined): Matcher {
-  if (!element) checkCondition(c, ext?.codec);
+function compileCondition(c: Condition, element: boolean, ext: Extensions): Matcher {
+  if (!element) checkCondition(c, ext.codec);
   const { path, op, operand } = c;
-  const view = ext?.view;
+  const view = ext.view;
   const on = (test: (list: unknown[]) => boolean): Matcher => (doc) => test(candidates(doc, path, element));
   const any = (predicate: Predicate): Matcher => on((list) => list.some((v) => candidateMatches(v, predicate)));
   // NULL_RANGE, NO_COERCION: values of another type (null included) are not comparable and never match.
@@ -207,7 +208,7 @@ function compileCondition(c: Condition, element: boolean, ext: Extensions | unde
   }
 }
 
-function compile(filter: Filter, element: boolean, ext: Extensions | undefined): Matcher {
+function compile(filter: Filter, element: boolean, ext: Extensions): Matcher {
   const sub = (f: Filter): Matcher => compile(f, element, ext);
   switch (filter.type) {
     case "condition":
@@ -236,7 +237,8 @@ function compile(filter: Filter, element: boolean, ext: Extensions | undefined):
 export interface MatchOptions {
   /**
    * Codec for ECSON extension types (D47), usually the one given to the parser (`ParseOptions.ecson`):
-   * operands and document values of its types are compared as their ECSON trees read without it.
+   * operands and document values of its types are compared as their ECSON trees read with the core
+   * type set only. Without it, the default `@ecson/core` codec applies (References and Error, D49).
    */
   ecson?: Codec;
 }
@@ -246,7 +248,7 @@ export function createMatcher(filter: Filter, options?: MatchOptions): (doc: unk
   assertBuiltinDepth(filter); // M2: iterative, before the recursive walks below
   assertSupported(filter, evaluatorOperators, "the in-memory evaluator");
   const codec = options?.ecson;
-  return compile(filter, false, codec === undefined ? undefined : { codec, view: extensionView(codec) });
+  return compile(filter, false, { codec, view: extensionView(codec) });
 }
 
 /** Evaluates `filter` against one document. */

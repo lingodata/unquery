@@ -1,10 +1,27 @@
 // Host value description language and structural comparison of host values
 // (common vector format, sections 3 and 4). Temporal and unknown tags are built through
 // @ecson/core `decode`: the description names the value, ECSON only constructs it. Values of the
-// bson and references type sets use the descriptions of ECSON's vector files (D47).
+// bson, references and error type sets use the descriptions of ECSON's vector files (D47, D49).
 import { bson, Decimal128, ObjectId } from "@ecson/bson";
-import { createCodec, decode, OpaqueTemporal, UnknownTag } from "@ecson/core";
-import { references, Rel } from "@ecson/references";
+import { createCodec, decode, OpaqueTemporal, Rel, UnknownTag } from "@ecson/core";
+
+// The core type set only: an unknown tag description must stay an unknown tag (`$rel` and `$error`
+// are known to the default codec, D49).
+const core = createCodec({ typeSets: { references: false, error: false } });
+
+const ERRORS: Readonly<Record<string, ErrorConstructor>> = { Error, EvalError, RangeError, ReferenceError, SyntaxError, TypeError, URIError };
+
+// `{ "type": "error", "name", "message", "cause"?, "props"? }` (ECSON common format, section 4): the
+// native error of that name, or an `Error` whose own `name` is `name`.
+function errorValue(d: Record<string, unknown>): Error {
+  const name = d.name as string;
+  const options = Object.hasOwn(d, "cause") ? { cause: fromDescription(d.cause) } : undefined;
+  const ctor = Object.hasOwn(ERRORS, name) ? ERRORS[name]! : Error;
+  const value = new ctor(d.message as string, options);
+  if (ctor === Error && name !== "Error") value.name = name;
+  for (const [key, member] of Object.entries((d.props ?? {}) as Record<string, unknown>)) (value as unknown as Record<string, unknown>)[key] = fromDescription(member);
+  return value;
+}
 
 const TEMPORAL_KINDS = ["Instant", "ZonedDateTime", "PlainDateTime", "PlainDate", "PlainTime", "PlainYearMonth", "PlainMonthDay", "Duration"];
 
@@ -163,7 +180,7 @@ export function fromDescription(d: unknown): unknown {
       return decode({ [`$${d.kind.toLowerCase()}`]: d.value } as never);
     }
     case "unknown": {
-      const value = decode({ [d.tag as string]: d.value } as never);
+      const value = core.decode({ [d.tag as string]: d.value } as never);
       if (!(value instanceof UnknownTag)) throw new Error(`description: tag ${String(d.tag)} is known to ECSON, not an unknown tag`);
       return value;
     }
@@ -173,6 +190,8 @@ export function fromDescription(d: unknown): unknown {
       return new ObjectId(d.hex as string);
     case "rel":
       return new Rel(d.value);
+    case "error":
+      return errorValue(d);
     case "host":
       return hostValue(d.name);
     case "toJSON":
@@ -184,8 +203,8 @@ export function fromDescription(d: unknown): unknown {
 
 // ---- structural comparison (section 3, "Comparing host values") ----
 
-const extensions = createCodec({ types: [bson, references] });
-const isExtension = (v: object): boolean => v instanceof Decimal128 || v instanceof ObjectId || v instanceof Rel;
+const extensions = createCodec({ types: [bson] });
+const isExtension = (v: object): boolean => v instanceof Decimal128 || v instanceof ObjectId || v instanceof Rel || v instanceof Error;
 
 function temporalParts(v: unknown): { kind: string; text: string } | undefined {
   if (v instanceof OpaqueTemporal) return { kind: v.kind, text: v.value };
@@ -218,8 +237,8 @@ function sameSequence(a: readonly unknown[], b: readonly unknown[]): boolean {
  * Structural equality of host values: NaN equals NaN, -0 differs from 0, dates by time value
  * (invalid equal), symbols by registry key or description, bytes by kind and content, arrays,
  * sets and maps in order, plain objects by members in any order, Temporal by kind and string
- * (native and opaque alike), unknown tags by tag and raw JSON, values of the bson and references
- * type sets by class and serialized form (object members in order).
+ * (native and opaque alike), unknown tags by tag and raw JSON, values of the bson, references and
+ * error type sets by class and serialized form (object members in order).
  */
 export function hostEquals(a: unknown, b: unknown): boolean {
   if (typeof a === "symbol" || typeof b === "symbol") {

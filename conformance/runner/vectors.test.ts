@@ -24,5 +24,5 @@ test("skip reasons", () => {
   assert.equal(skipReason(base([]), ok as never, registered), undefined);
   assert.match(skipReason(base([]), { ...ok, op: "nope" } as never, registered) as string, /not registered/);
   assert.match(skipReason(base([]), { ...ok, requires: ["unknown-capability"] } as never, registered) as string, /requires/);
-  assert.match(skipReason(base([], { typeSets: ["bson", "error"] }), ok as never, registered) as string, /type set error$/);
+  assert.match(skipReason(base([], { typeSets: ["bson", "geo"] }), ok as never, registered) as string, /type set geo$/);
 });

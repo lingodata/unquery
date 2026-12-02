@@ -46,7 +46,7 @@ export const capabilities: Record<string, boolean> = {
 };
 
 /** Extension type sets this implementation supports (`typeSets`): the runner builds a codec with them (D47). */
-export const supportedTypeSets: readonly string[] = ["bson", "references"];
+export const supportedTypeSets: readonly string[] = ["bson", "references", "error"];
 
 export function rulesOf(testCase: Case): string[] {
   return Array.isArray(testCase.rule) ? testCase.rule : [testCase.rule];

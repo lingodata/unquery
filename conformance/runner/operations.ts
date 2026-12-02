@@ -1,6 +1,5 @@
 import { bson } from "@ecson/bson";
 import { createCodec, type Codec } from "@ecson/core";
-import { references } from "@ecson/references";
 import {
   and,
   condition,
@@ -25,19 +24,22 @@ import { fromDescription } from "./describe.ts";
 /**
  * An UnQuery operation under test. `run` returns a host value; `expected` turns the case's
  * `expect` into the host value to compare with (default: the host value description language).
- * `codec`: built from the file's `typeSets` (D47), absent when the file declares none.
+ * `codec`: built from the file's `typeSets` (D47, D49), absent when the file declares exactly `references` and `error`.
  */
 export interface Operation {
   run(input: unknown, options: unknown, codec?: Codec): unknown;
   expected?(expect: unknown): unknown;
 }
 
-const TYPE_SETS = { bson, references } as const;
-
-/** D47: the codec with the file's `typeSets`; `undefined` without them (a file with another set is skipped). */
+/**
+ * D47, D49: the codec has exactly the file's `typeSets` (common format, section 1): a file without them
+ * runs with the core type set only. `undefined` (no codec, the default of `@ecson/core`) when the
+ * file declares exactly `references` and `error`, so the vectors also cover the path without a codec.
+ */
 export function codecFor(typeSets: readonly string[] | undefined): Codec | undefined {
-  const sets = (typeSets ?? []).filter((s): s is keyof typeof TYPE_SETS => Object.hasOwn(TYPE_SETS, s));
-  return sets.length === 0 ? undefined : createCodec({ types: sets.map((s) => TYPE_SETS[s]) });
+  const sets = new Set(typeSets);
+  if (!sets.has("bson") && sets.has("references") && sets.has("error")) return undefined;
+  return createCodec({ types: sets.has("bson") ? [bson] : [], typeSets: { references: sets.has("references"), error: sets.has("error") } });
 }
 
 // Model comparison (D06, D22): a parsed filter becomes plain data whose `operand` is the host

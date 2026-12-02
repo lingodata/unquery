@@ -17,8 +17,19 @@ class OutOfModel extends Error {
   }
 }
 
-// The core model: the first report stops serialization.
+// The default model (D49): the core types and the References and Error sets, which every
+// `@ecson/core` codec has on by default (the same codec as `decode`); the first report stops
+// serialization.
 const strictCodec: Codec = createCodec({
+  onOutOfModel(entry) {
+    throw new OutOfModel(entry);
+  },
+});
+
+// The core type set only (D49): reads an extension tree as an `UnknownTag` (D47), and checks a class
+// object that a caller's codec does not know against the core model.
+const coreCodec: Codec = createCodec({
+  typeSets: { references: false, error: false },
   onOutOfModel(entry) {
     throw new OutOfModel(entry);
   },
@@ -102,7 +113,7 @@ function encodeWithCodec(root: unknown, codec: Codec): unknown {
       for (const v of value) push(v, member(values, i), i++);
     } else {
       try {
-        strictCodec.encode(value);
+        coreCodec.encode(value);
       } catch (error) {
         if (error instanceof OutOfModel) fail([...path, ...error.entry.path], error.entry.reason, error.entry.value);
         throw error;
@@ -130,13 +141,13 @@ export function assertInModel(value: unknown, path?: Path, codec?: Codec): void 
 }
 
 /**
- * D47: reads a value of the caller's extension types as its ECSON tree read without the codec, so it
- * compares like the same tree decoded by the core codec: an `UnknownTag` (same tag and same content),
- * which for `$numberDecimal` is a decimal (D38). Only class objects outside the core types are read;
- * one the codec does not write with a tag outside the core set stays as is. Each object is encoded
- * once per view.
+ * D47, D49: reads a value of the extension types of `codec` (by default, the default model: References
+ * and Error) as its ECSON tree read with the core type set only, so it compares like that tree: an
+ * `UnknownTag` (same tag and same content), which for `$numberDecimal` is a decimal (D38). Only class
+ * objects outside the core types are read; one the codec does not write with a tag outside the core
+ * set stays as is. Each object is encoded once per view.
  */
-export function extensionView(codec: Codec): ValueView {
+export function extensionView(codec: Codec = strictCodec): ValueView {
   const seen = new WeakMap<object, unknown>();
   return (value) => {
     if (typeof value !== "object" || value === null || typeOf(value) !== "other") return value;
@@ -145,7 +156,7 @@ export function extensionView(codec: Codec): ValueView {
     try {
       const tree = codec.encode(value);
       const tag = ownTag(tree);
-      if (tag !== undefined && !(CORE_TAGS as readonly string[]).includes(tag)) core = decode(tree as never);
+      if (tag !== undefined && !(CORE_TAGS as readonly string[]).includes(tag)) core = coreCodec.decode(tree as never);
     } catch {
       // not serializable by the caller's codec: compared as before (by identity)
     }

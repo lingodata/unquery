@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createCodec, defineType } from "@ecson/core";
+import { createCodec, defineType, Rel, UnknownTag } from "@ecson/core";
 import { UnQueryError } from "@unquery/core";
-import { assertInModel, decodeOperand, encodeOperand } from "../src/operand.ts";
+import { assertInModel, decodeOperand, encodeOperand, extensionView } from "../src/operand.ts";
 import { assertCode } from "./helpers.ts";
 
 test("typed operand decodes", () => assert.ok(decodeOperand({ $date: "2024-01-15T00:00:00.000Z" }) instanceof Date));
@@ -42,7 +42,6 @@ const outside: ReadonlyArray<readonly [string, unknown]> = [
   ["class constructor", class Shape {}],
   ["class instance", new Point()],
   ["class with toJSON", new WithToJSON()],
-  ["error", new Error("x")],
   ["promise", Promise.resolve(1)],
   ["boxed string", new String("x")],
   ["boxed number", new Number(2)],
@@ -90,6 +89,37 @@ test("values in the model pass", () => {
     assert.doesNotThrow(() => assertInModel(value), String(typeof value));
     assert.doesNotThrow(() => encodeOperand(value));
   }
+});
+// D49: the References and Error sets of `@ecson/core` are on by default; turned off, the old behavior.
+const off = createCodec({ typeSets: { references: false, error: false } });
+const uri = "https://example.test/users/alice";
+test("Rel and Error are in the default model", () => {
+  assert.ok(decodeOperand({ $rel: uri }) instanceof Rel);
+  assert.ok(decodeOperand({ $error: { name: "RangeError", message: "x" } }) instanceof RangeError);
+  assert.deepEqual(encodeOperand(new Rel(uri)), { $rel: uri });
+  assert.deepEqual(encodeOperand({ e: new Error("x") }), { e: { $error: { name: "Error", message: "x" } } });
+  assert.doesNotThrow(() => assertInModel([new Rel(uri), new Error("x", { cause: 1 })]));
+  assertCode(() => assertInModel(new Error("x", { cause: () => 1 })), "JSON_OPERANDS_IN_MODEL", "operand");
+});
+test("with References and Error turned off, Rel and Error are outside the model", () => {
+  assert.ok(decodeOperand({ $rel: uri }, off) instanceof UnknownTag);
+  assert.ok(decodeOperand({ $error: { name: "Error", message: "x" } }, off) instanceof UnknownTag);
+  for (const value of [new Rel(uri), new Error("x"), { a: [new Error("x")] }]) {
+    assertCode(() => encodeOperand(value, off), "JSON_OPERANDS_IN_MODEL", "operand");
+    assertCode(() => assertInModel(value, ["f"], off), "JSON_OPERANDS_IN_MODEL", "operand");
+  }
+});
+test("the extension view reads Rel and Error as their trees with the core type set only", () => {
+  const view = extensionView();
+  const rel = view(new Rel(uri));
+  assert.ok(rel instanceof UnknownTag);
+  assert.deepEqual([rel.tag, rel.value], ["$rel", uri]);
+  const error = view(new TypeError("x"));
+  assert.ok(error instanceof UnknownTag);
+  assert.deepEqual([error.tag, error.value], ["$error", { name: "TypeError", message: "x" }]);
+  // Turned off, a Rel is a class object the codec does not know: it stays as is (compared by identity).
+  const value = new Rel(uri);
+  assert.equal(extensionView(off)(value), value);
 });
 test("a value ECSON cannot serialize at all fails with JSON_OPERANDS_ECSON", () => {
   const circular: Record<string, unknown> = {};

@@ -248,8 +248,9 @@ function isFilterNode(value: unknown): value is Filter {
 // `inModel`: also check that the operand is in the core ECSON model (JSON_OPERANDS_IN_MODEL, D35),
 // after the path and the operator and before the operator-specific operand rules. `element`: the
 // condition is inside an elemMatch operand, so an empty path (the element itself) is allowed (D37).
-// `codec` (D47): the operator rules see a value of its extension types as the core value it compares as
-// (a Decimal128 is orderable), and, with `inModel`, the model is the caller's codec's.
+// `codec` (D47): the operator rules see a value of its extension types (without it, those of the default
+// model, D49) as the core value it compares as (a Decimal128 is orderable, a Rel is not), and, with
+// `inModel`, the model is the caller's codec's.
 function buildCondition(path: Path, op: Operator, operand: unknown, inModel: boolean, element: boolean, codec?: Codec): Condition {
   validatePath(path, element);
   const frozenPath = Object.freeze([...path]);
@@ -259,7 +260,7 @@ function buildCondition(path: Path, op: Operator, operand: unknown, inModel: boo
     if (inModel) checkElementFilter(operand as Filter, codec);
   } else {
     if (inModel) assertInModel(operand, frozenPath, codec);
-    validateOperand(op, codec === undefined ? operand : extensionView(codec)(operand), frozenPath);
+    validateOperand(op, extensionView(codec)(operand), frozenPath);
   }
   return Object.freeze({ type: "condition", path: frozenPath, op, operand });
 }
