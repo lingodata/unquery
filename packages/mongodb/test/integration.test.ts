@@ -1,13 +1,19 @@
-// Optional integration test: runs the translator's output against a real MongoDB.
-// Skipped unless UNQUERY_MONGODB_URL is set and the `mongodb` driver (not a dependency) can be imported.
+// Optional integration test: runs the translator's output against a real MongoDB (D40).
+// Skipped unless UNQUERY_MONGODB_URL is set and the `mongodb` driver (a root development dependency) can
+// be imported; with UNQUERY_MONGODB_REQUIRED=1 (CI) it fails instead of skipping.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { Binary, bson, Decimal128, ObjectId, Timestamp } from "@ecson/bson";
+import { createCodec, Rel } from "@ecson/core";
 import { condition, evaluate, parseJsonFilter } from "@unquery/core";
 import type { Filter, JsonValue } from "@unquery/core";
-import { toMongoFilter } from "@unquery/mongodb";
+import { encodeValue, toMongoFilter } from "@unquery/mongodb";
 
 const SKIP_MESSAGE = "MongoDB not available (set UNQUERY_MONGODB_URL)";
 const url = process.env.UNQUERY_MONGODB_URL;
+const required = process.env.UNQUERY_MONGODB_REQUIRED === "1";
+// D51: the parser, the evaluator and the translator share the codec, as a provider does.
+const ecson = createCodec({ types: [bson] });
 
 // The specifier is a variable so the type checker and bundlers do not require the driver.
 async function loadDriver(): Promise<any | undefined> {
@@ -35,6 +41,16 @@ const docs: Record<string, JsonValue>[] = [
   { n: 8, m: [[[1]], "abc", ["abd"]], items: [7, { price: 15, qty: 2 }] },
   // NULL_UNDEFINED_ELEMENT: the driver writes an undefined array element as BSON null.
   { n: 9, u: [1, undefined as unknown as JsonValue], items: [{ price: 5 }, { price: 6 }] },
+];
+
+// D51: extension types stored in their native forms (encodeValue): Decimal128, ObjectId, Binary,
+// Timestamp, Date, and $rel collection objects as DBRefs, alone and in arrays.
+const A = "507f1f77bcf86cd799439011";
+const B = "507f1f77bcf86cd799439012";
+const typed: Record<string, unknown>[] = [
+  { n: 20, oid: new ObjectId(A), price: new Decimal128("10.50"), bin: new Binary(new Uint8Array([1, 2, 3])), ts: new Timestamp({ t: 5, i: 1 }), at: new Date(1000), author: new Rel({ collection: "users", id: "u1" }) },
+  { n: 21, oid: new ObjectId(B), price: new Decimal128("2.5"), bin: new Binary(new Uint8Array([1, 2, 4])), author: new Rel({ collection: "users", id: "u2" }), refs: [new Rel({ collection: "users", id: "u1" }), new Rel({ collection: "users", id: "u3" })] },
+  { n: 22, price: new Decimal128("10.5"), author: new Rel({ collection: "users", id: new ObjectId(B) }), refs: [] },
 ];
 
 const filters: Record<string, JsonValue>[] = [
@@ -86,6 +102,22 @@ const filters: Record<string, JsonValue>[] = [
   { "items.price": { "@nin": [5] } },
   { "items.price": { "@ne": 6 } },
   { "@nor": [{ "items.price": 5 }] },
+  // D51: extension types (EQUALITY_DECIMAL by value; S14: MongoDB compares numbers as one family)
+  { price: { $numberDecimal: "10.5" } },
+  { price: { "@gt": { $numberDecimal: "3" } } },
+  { price: { "@lte": { $numberDecimal: "2.50" } } },
+  { price: { "@in": [{ $numberDecimal: "2.5" }, { $numberDecimal: "99" }] } },
+  { oid: { $oid: A } },
+  { oid: { "@ne": { $oid: A } } },
+  { bin: { $binary: { base64: "AQID", subType: "00" } } },
+  { ts: { $timestamp: { t: 5, i: 1 } } },
+  { at: { "@gte": { $date: "1970-01-01T00:00:01Z" } } },
+  { author: { $rel: { collection: "users", id: "u1" } } },
+  { author: { $rel: { collection: "users", id: { $oid: B } } } },
+  { author: { "@ne": { $rel: { collection: "users", id: "u1" } } } },
+  { refs: { $rel: { collection: "users", id: "u1" } } },
+  { refs: { "@nin": [{ $rel: { collection: "users", id: "u3" } }] } },
+  { refs: { "@elemMatch": { "@eq": { $rel: { collection: "users", id: "u3" } } } } },
 ];
 
 // REGEX_DIALECT flags, which the JSON syntax only carries as ECSON $regexp.
@@ -107,12 +139,14 @@ async function run(): Promise<void> {
   try {
     const collection = client.db("unquery_test").collection(`translate_${process.pid}_${Date.now()}`);
     await collection.insertMany(docs.map((doc) => ({ ...doc })));
+    await collection.insertMany(typed.map((doc) => EJSON.deserialize(encodeValue(doc, { ecson }))));
+    const all = [...docs, ...typed] as Record<string, unknown>[];
     try {
-      for (const filter of [...filters.map((f) => parseJsonFilter(f)), ...modelFilters]) {
+      for (const filter of [...filters.map((f) => parseJsonFilter(f, { ecson })), ...modelFilters]) {
         const input = filter;
-        const found = await collection.find(EJSON.deserialize(toMongoFilter(filter))).toArray();
-        const actual = found.map((d: { n: number }) => d.n).sort();
-        const expected = docs.filter((doc) => evaluate(filter, doc)).map((doc) => doc.n).sort();
+        const found = await collection.find(EJSON.deserialize(toMongoFilter(filter, { ecson }))).toArray();
+        const actual = found.map((d: { n: number }) => d.n).sort((x: number, y: number) => x - y);
+        const expected = all.filter((doc) => evaluate(filter, doc, { ecson })).map((doc) => doc.n as number).sort((x, y) => x - y);
         assert.deepEqual(actual, expected, JSON.stringify(input));
       }
     } finally {
@@ -125,6 +159,8 @@ async function run(): Promise<void> {
 
 if (available) {
   test(name, run);
+} else if (required) {
+  test(name, () => assert.fail(`${SKIP_MESSAGE}; UNQUERY_MONGODB_REQUIRED=1 requires it`));
 } else if (typeof (globalThis as { Bun?: unknown }).Bun !== "undefined") {
   // bun's node:test compatibility ignores the `skip` option, so it gets an explicit skipped test.
   test.skip(`${name} (${SKIP_MESSAGE})`, () => {});

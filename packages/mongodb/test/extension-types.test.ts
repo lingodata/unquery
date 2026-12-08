@@ -6,7 +6,7 @@ import { createCodec, Rel, UnknownTag } from "@ecson/core";
 import { condition, evaluate, parseJsonFilter } from "@unquery/core";
 import type { JsonValue } from "@unquery/core";
 import { assertCode } from "../../core/test/helpers.ts";
-import { defaultNativeValue, encodeOperand, encodeValue, toMongoFilter, type NativeValue } from "@unquery/mongodb";
+import { defaultNativeValue, encodeOperand, encodeValue, toMongoFilter, type Ejson, type NativeValue } from "@unquery/mongodb";
 
 const withBson = createCodec({ types: [bson] });
 const setsOff = createCodec({ typeSets: { references: false, error: false } });
@@ -93,7 +93,7 @@ test("default: other $rel forms and $error have no MongoDB form (NO_COERCION, TY
 
 test("nativeValue gives the provider's form first; undefined falls back to the default (D51)", () => {
   const seen: string[] = [];
-  const nativeValue: NativeValue = ({ tag, payload, value, encode }) => {
+  const nativeValue: NativeValue = ({ tag, payload, value, encode }): Ejson | undefined => {
     seen.push(tag);
     if (tag === "$rel" && typeof payload === "string") return payload; // a URI stored as a string
     if (tag === "$error") return { name: encode((value as Error).name), message: encode((value as Error).message) };
