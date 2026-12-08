@@ -1,6 +1,6 @@
 import { assertBuiltinDepth, assertSupported, checkCondition, CORE_OPERATORS, evaluate, forEachCondition, LIKE_ANY, LIKE_ONE, likeTokens, UnQueryError } from "@unquery/core";
 import type { Condition, Filter, Operator, Path } from "@unquery/core";
-import { encodeOperand } from "./ejson.ts";
+import { encodeOperand, type MongoOptions } from "./ejson.ts";
 
 /** MongoDB filter document in canonical Extended JSON v2 (plain JSON, D25). */
 export type MongoFilter = Record<string, unknown>;
@@ -28,9 +28,9 @@ function fieldName(path: Path): string {
   return path.join(".");
 }
 
-function operand(c: Condition, value: unknown = c.operand): unknown {
+function operand(c: Condition, options: MongoOptions | undefined, value: unknown = c.operand): unknown {
   try {
-    return encodeOperand(value);
+    return encodeOperand(value, options);
   } catch (error) {
     if (error instanceof UnQueryError && error.path === undefined) {
       throw new UnQueryError(error.code, error.category, error.message, c.path);
@@ -84,7 +84,7 @@ function elemMatchError(message: string, path: Path): UnQueryError {
 
 // ELEM_MATCH, D25, D37: value form (conditions on the element itself, combined by `and`) and
 // document form (a filter). Anything else has no exact `$elemMatch` form.
-function elemMatchFilter(field: string, c: Condition): MongoFilter {
+function elemMatchFilter(field: string, c: Condition, options: MongoOptions | undefined): MongoFilter {
   const inner = c.operand as Filter;
   const conditions: Condition[] = [];
   forEachCondition(inner, (x) => conditions.push(x));
@@ -97,7 +97,7 @@ function elemMatchFilter(field: string, c: Condition): MongoFilter {
       if (part.type !== "condition" || op === undefined || ops.some(([o]) => o === op) || (part.op === "in" && (part.operand as unknown[]).includes(null))) {
         throw elemMatchError("only eq, gt, gte, lt, lte, in (without null) and like, each once and combined by and, apply to the element itself in MongoDB", c.path);
       }
-      ops.push([op, part.op === "like" ? { $regularExpression: { pattern: likePattern(part.operand as string), options: "s" } } : operand(part)]);
+      ops.push([op, part.op === "like" ? { $regularExpression: { pattern: likePattern(part.operand as string), options: "s" } } : operand(part, options)]);
     }
     // PATH_ARRAY_VALUE: an element that is an array matches a condition by itself or by one of its
     // elements, each condition on its own. MongoDB's value form never looks inside an element
@@ -121,8 +121,8 @@ function elemMatchFilter(field: string, c: Condition): MongoFilter {
   }
   // MongoDB's document form skips elements that are not documents; the model applies the filter to
   // them with every field missing. Exact only when the filter does not match a document without fields.
-  if (evaluate(inner, {})) throw elemMatchError("the elemMatch filter matches an element without fields, which MongoDB skips", c.path);
-  return { [field]: { $elemMatch: translate(inner) } };
+  if (evaluate(inner, {}, { ecson: options?.ecson })) throw elemMatchError("the elemMatch filter matches an element without fields, which MongoDB skips", c.path);
+  return { [field]: { $elemMatch: translate(inner, options) } };
 }
 
 // NULL_UNDEFINED_OPERAND, S35: `eq undefined` matches when the field is missing in at least one element
@@ -135,7 +135,7 @@ function missingFilter(field: string, c: Condition): MongoFilter {
   return { [field]: { $exists: false } };
 }
 
-function translateCondition(c: Condition): MongoFilter {
+function translateCondition(c: Condition, options: MongoOptions | undefined): MongoFilter {
   const field = fieldName(c.path);
   const list = c.op === "in" || c.op === "nin" ? (c.operand as unknown[]) : [];
   if (c.operand === undefined && (c.op === "eq" || c.op === "ne")) {
@@ -146,12 +146,12 @@ function translateCondition(c: Condition): MongoFilter {
     // OPS_CORE: in is the or of eq over its list; nin is its complement (NULL_NE).
     const rest = list.filter((v) => v !== undefined);
     const missing = missingFilter(field, c);
-    const any = rest.length === 0 ? missing : { $or: [missing, translateCondition({ ...c, op: "in", operand: rest })] };
+    const any = rest.length === 0 ? missing : { $or: [missing, translateCondition({ ...c, op: "in", operand: rest }, options)] };
     return c.op === "in" ? any : { $nor: [any] };
   }
   switch (c.op) {
     case "eq":
-      return { [field]: c.operand === null ? null : { $eq: operand(c) } }; // NULL_EQ: native null matches null and missing
+      return { [field]: c.operand === null ? null : { $eq: operand(c, options) } }; // NULL_EQ: native null matches null and missing
     case "ne":
     case "gt":
     case "gte":
@@ -159,23 +159,23 @@ function translateCondition(c: Condition): MongoFilter {
     case "lte":
     case "in":
     case "nin":
-      return { [field]: { [`$${c.op}`]: operand(c) } };
+      return { [field]: { [`$${c.op}`]: operand(c, options) } };
     case "size":
       // D25: $size on dotted paths is unverified against array traversal; fail rather than approximate.
       if (c.path.length > 1) throw pathError("PATH_ARRAYS", "size on a multi-segment path cannot be expressed exactly in MongoDB", c.path);
-      return { [field]: { $size: operand(c) } };
+      return { [field]: { $size: operand(c, options) } };
     case "exists":
       return { [field]: { $exists: c.operand } };
     case "like":
       return { [field]: { $regex: { $regularExpression: { pattern: likePattern(c.operand as string), options: "s" } } } };
     case "elemMatch":
-      return elemMatchFilter(field, c);
+      return elemMatchFilter(field, c, options);
     case "regex":
       return { [field]: { $regex: regexOperand(c) } };
     case "all": // ARRAY_SET_ARRAYS_ONLY: only arrays match
       // D25: $all is an $and of per-value $elemMatch over every candidate array reached through intermediate arrays, not one candidate.
       if (c.path.length > 1) throw pathError("PATH_ARRAYS", "all on a multi-segment path cannot be expressed exactly in MongoDB", c.path);
-      return { [field]: { $all: (c.operand as unknown[]).map((v) => ({ $elemMatch: { $eq: operand(c, v) } })) } };
+      return { [field]: { $all: (c.operand as unknown[]).map((v) => ({ $elemMatch: { $eq: operand(c, options, v) } })) } };
     default:
       throw new UnQueryError("OPS_UNSUPPORTED_FAIL", "unsupported", `operator "${c.op}" is not supported by ${NAME}`, c.path);
   }
@@ -184,27 +184,31 @@ function translateCondition(c: Condition): MongoFilter {
 // `$or: []` is invalid in MongoDB: or([]) matches nothing, written as nor of match-all (D25).
 const MATCH_NOTHING: MongoFilter = { $nor: [{}] };
 
-function translate(filter: Filter): MongoFilter {
+function translate(filter: Filter, options: MongoOptions | undefined): MongoFilter {
   switch (filter.type) {
     case "condition":
-      return translateCondition(filter);
+      return translateCondition(filter, options);
     case "not":
-      return { $nor: [translate(filter.filter)] };
+      return { $nor: [translate(filter.filter, options)] };
     case "and":
-      return filter.filters.length === 0 ? {} : { $and: filter.filters.map(translate) };
+      return filter.filters.length === 0 ? {} : { $and: filter.filters.map((f) => translate(f, options)) };
     case "or":
-      return filter.filters.length === 0 ? { ...MATCH_NOTHING } : { $or: filter.filters.map(translate) };
+      return filter.filters.length === 0 ? { ...MATCH_NOTHING } : { $or: filter.filters.map((f) => translate(f, options)) };
     case "nor":
-      return filter.filters.length === 0 ? {} : { $nor: filter.filters.map(translate) };
+      return filter.filters.length === 0 ? {} : { $nor: filter.filters.map((f) => translate(f, options)) };
     default:
       throw new TypeError(`unknown filter node type "${String((filter as { type?: unknown }).type)}"`);
   }
 }
 
-/** Translates a filter into a MongoDB filter document in canonical Extended JSON v2 (D24, D25). */
-export function toMongoFilter(filter: Filter): MongoFilter {
+/**
+ * Translates a filter into a MongoDB filter document in canonical Extended JSON v2 (D24, D25). `options`
+ * (D51): the codec the operands were decoded with and the provider's native forms of values without a
+ * BSON equivalent; see {@link MongoOptions}.
+ */
+export function toMongoFilter(filter: Filter, options?: MongoOptions): MongoFilter {
   assertBuiltinDepth(filter); // M2: iterative, before the recursive walks below
   assertSupported(filter, supportedOperators, NAME);
-  forEachCondition(filter, checkCondition); // hand-built nodes bypass condition()
-  return translate(filter);
+  forEachCondition(filter, (c) => checkCondition(c, options?.ecson)); // hand-built nodes bypass condition()
+  return translate(filter, options);
 }

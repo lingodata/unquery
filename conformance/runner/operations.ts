@@ -19,6 +19,7 @@ import {
   type Path,
   type QueryStringOptions,
 } from "@unquery/core";
+import { toMongoFilter } from "@unquery/mongodb";
 import { fromDescription } from "./describe.ts";
 
 /**
@@ -130,6 +131,13 @@ export const operations: Record<string, Operation> = {
     },
     expected: (expect) => expect,
   },
+  // Translator outputs are plain JSON (canonical Extended JSON v2), compared as is (common format, section 3).
+  // The file's codec goes to the parser and to the translator (D47, D51), as to the evaluator.
+  translateMongo: {
+    run: (input, options, codec) => toMongoFilter(parseJsonFilter(input as string | Record<string, JsonValue>, parseOptions(options, codec)), { ecson: codec }),
+    expected: (expect) => expect,
+  },
+  translateMongoModel: { run: (input, _options, codec) => toMongoFilter(describedFilter(input, codec), { ecson: codec }), expected: (expect) => expect },
   // `input` is the model with described operands; `expect` is the JSON form of the model (D06), plain JSON.
   toModelJson: { run: (input, _options, codec) => toModelJson(describedFilter(input, codec), codec), expected: (expect) => expect },
 };

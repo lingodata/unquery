@@ -2,8 +2,8 @@ import { supportedOperators } from "./translate.ts";
 
 export { toMongoFilter, supportedOperators } from "./translate.ts";
 export type { MongoFilter } from "./translate.ts";
-export { encodeOperand } from "./ejson.ts";
-export type { Ejson } from "./ejson.ts";
+export { defaultNativeValue, encodeOperand, encodeValue } from "./ejson.ts";
+export type { Ejson, MongoOptions, NativeContext, NativeValue } from "./ejson.ts";
 
 /** D23: conformance declaration of this translator. */
 export const conformance = Object.freeze({
