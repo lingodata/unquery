@@ -116,6 +116,7 @@ Format: file, rule, problem, adopted interpretation, proposal.
 - **Proposal:** the note "For providers" can cite this difference.
 - **Status:** resolved by the spec on 2026-11-27 (note "For providers" in section 1.3 cites the numeric family of MongoDB and says to document the assumption or check the type). No change: the translator documents the assumption.
 - **Deferred:** 2026-12-01 (D48): only the MongoDB translator was concerned; it left the repository and returns with the CRUD API providers.
+- **Reopened:** 2026-12-08 (D50): the MongoDB translator is back; the assumption is documented again in its README. It also covers `Decimal128` from `@ecson/bson` and the core decimal, which MongoDB compares with the other numbers (D51).
 
 ## S15 MongoDB compares documents by key order
 
@@ -125,6 +126,7 @@ Format: file, rule, problem, adopted interpretation, proposal.
 - **Proposal:** cite in the note "For providers".
 - **Status:** resolved by the spec on 2026-11-27 (note "For providers": whoever does not compare objects without key order fails with an object of more than one key). No change.
 - **Deferred:** 2026-12-01 (D48): only the MongoDB translator was concerned; it left the repository and returns with the CRUD API providers.
+- **Reopened:** 2026-12-08 (D50): the MongoDB translator is back and keeps failing on an object operand with more than one key. Stored values written by `encodeValue` keep every member in order, and the default DBRef is always `$ref` then `$id` (D51).
 
 ## S16 Undocumented Notion semantics
 
@@ -143,6 +145,7 @@ Format: file, rule, problem, adopted interpretation, proposal.
 - **Proposal:** define a portable regex subset, if desired.
 - **Status:** resolved by the spec on 2026-11-27 (`REGEX_DIALECT`, section 1.5.3: the evaluator uses ECMAScript; the translator passes the pattern without translation, as a bound value, and the source dialect applies; it fails without regex or with an inexpressible flag). Change: MongoDB (`$regex` with the pattern and the options `i`, `m`, `s`) and PostgreSQL (`~` or `~*`, pattern as a parameter) now support the Regex set; Notion still fails (`OPS_UNSUPPORTED_FAIL`). See S33.
 - **Deferred:** 2026-12-01 (D48): the translator part (MongoDB and PostgreSQL dialects, Notion without regex) is deferred until the CRUD API providers; the evaluator part (ECMAScript) still applies.
+- **Reopened in part:** 2026-12-08 (D50): MongoDB (PCRE2, `$regex` with `i`, `m`, `s`) applies again, with vectors for `REGEX_PROVIDER_PASSTHROUGH` and `REGEX_UNSUPPORTED_FAIL`; PostgreSQL and Notion stay deferred.
 
 ## S18 `@all` and `@size` outside arrays
 
@@ -270,6 +273,7 @@ Format: file, rule, problem, adopted interpretation, proposal.
 - **Proposal:** say which flags matter.
 - **Status:** resolved by the spec on 2026-11-27 (`9f20f67`, `REGEX_DIALECT`: `d`, `g` and `y` are ignored). No change in behavior; new vectors in MongoDB and PostgreSQL. Revised on 2026-11-30 (`REGEX_FLAGS`): `y` anchors the match to the start of the string, and MongoDB and PostgreSQL fail with it (`REGEX_UNSUPPORTED_FAIL`); see D42.
 - **Deferred:** 2026-12-01 (D48): the translator part (flags in MongoDB and PostgreSQL) is deferred until the CRUD API providers; the evaluator part (`d` and `g` ignored, `y` anchors) still applies.
+- **Reopened in part:** 2026-12-08 (D50): the MongoDB flags apply again (`i`, `m`, `s` as options; `d`, `g` ignored; `y`, `u`, `v` fail with `REGEX_UNSUPPORTED_FAIL`); PostgreSQL stays deferred.
 
 ## S34 `Decimal128` from `@ecson/bson` as an operand
 
@@ -279,6 +283,7 @@ Format: file, rule, problem, adopted interpretation, proposal.
 - **Proposal:** decide how implementations without a codec recognize official extension types (for example, the core knowing `Decimal128` from `@ecson/bson`, or the evaluator and translators accepting a codec).
 - **Status:** resolved in the evaluator by the library on 2026-12-01 (D47), with no spec change: `createMatcher`/`evaluate` accept the caller's codec (`{ ecson }`) and read a `Decimal128` as the decimal of `EQUALITY_DECIMAL` (equality and order by value); `condition()` with the codec accepts it as a range operand. The translators take no codec yet and keep failing explicitly with `JSON_OPERANDS_IN_MODEL`.
 - **Deferred:** 2026-12-01 (D48): the translator part (a codec in the translators) is deferred until the CRUD API providers; the evaluator part (D47) still applies.
+- **Resolved in the MongoDB translator:** 2026-12-08 (D51), with no spec change: `toMongoFilter(filter, { ecson })` takes the parser's codec, so a `Decimal128` (and `ObjectId`, `Binary`, `Timestamp`, `MinKey`, `MaxKey`) of `@ecson/bson` becomes its canonical Extended JSON v2 form; without the codec it still fails with `JSON_OPERANDS_IN_MODEL`. Types without a BSON equivalent go to the provider's `nativeValue`, with a DBRef as the default for a `$rel` collection object with one `id`, and otherwise fail with `NO_COERCION` (`TYPE_UNSUPPORTED_FAIL`). PostgreSQL and Notion stay deferred.
 
 ## S35 `eq undefined` on a path that crosses an array
 
