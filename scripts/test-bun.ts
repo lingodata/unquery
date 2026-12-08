@@ -17,7 +17,7 @@ function findTests(dir: string, prefix = ""): string[] {
 }
 
 const root = join(import.meta.dirname, "..");
-const dirs = ["conformance/runner", ...readdirSync(join(root, "packages")).map((p) => `packages/${p}/test`)];
+const dirs = ["conformance/runner", "scripts", ...readdirSync(join(root, "packages")).map((p) => `packages/${p}/test`)];
 let failed = 0;
 let total = 0;
 for (const dir of dirs) {
