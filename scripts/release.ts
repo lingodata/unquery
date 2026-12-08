@@ -1,5 +1,9 @@
 // Release helper shared by the LingoData monorepos (ECSON, ESType, UnQuery). Same file in each repo.
 //
+// UnQuery additions (proposed back to the shared file): DENIED_VERSIONS, a per-package deny list of versions that npm
+// will never accept again (published once, then unpublished), checked by plan, publish and set-version (see
+// deniedVersion). main() runs only when this file is the entry point, so a test can import deniedVersion.
+//
 //   bun scripts/release.ts set-version <version>
 //       version of every package of this repo; dependencies on the other LingoData repos become ^<version>
 //   bun scripts/release.ts link-local [--no-build]
@@ -46,6 +50,44 @@ class ReleaseError extends Error {}
 // Throws instead of exiting so that `finally` blocks (restoring package.json files) still run.
 function fail(message: string): never {
   throw new ReleaseError(message);
+}
+
+// Versions npm will never accept again: they were published once and unpublished (npm never allows reuse).
+// Each rule is an exact version or an inclusive range [min, max] of numeric versions.
+type DenyRule = string | { min: string; max: string };
+const DENIED_VERSIONS: Record<string, readonly DenyRule[]> = {
+  // 0.1.0 to 0.1.2 were published in 2026-11 and unpublished on 2026-12-01 (D48).
+  '@unquery/mongodb': [{ min: '0.1.0', max: '0.1.2' }],
+  '@unquery/postgres': [{ min: '0.1.0', max: '0.1.2' }],
+  '@unquery/notion': [{ min: '0.1.0', max: '0.1.2' }],
+};
+
+// Compares the numeric part (major.minor.patch) of two versions; a prerelease suffix is ignored.
+function compareVersions(a: string, b: string): number {
+  const parts = (v: string) => v.split('-')[0]!.split('.').map(Number);
+  const [x, y] = [parts(a), parts(b)];
+  for (let i = 0; i < 3; i++) {
+    const d = (x[i] ?? 0) - (y[i] ?? 0);
+    if (d !== 0) return d;
+  }
+  return 0;
+}
+
+/** Why `name@version` can never be published (undefined when it is allowed). */
+export function deniedVersion(name: string, version: string): string | undefined {
+  for (const rule of DENIED_VERSIONS[name] ?? []) {
+    const hit = typeof rule === 'string' ? compareVersions(version, rule) === 0 : compareVersions(version, rule.min) >= 0 && compareVersions(version, rule.max) <= 0;
+    if (hit) {
+      const which = typeof rule === 'string' ? rule : `${rule.min} to ${rule.max}`;
+      return `${name}@${version} is denied: versions ${which} were published and unpublished, and npm never allows a version to be published again; use a higher version`;
+    }
+  }
+  return undefined;
+}
+
+function assertAllowed(name: string, version: string | undefined) {
+  const reason = version === undefined ? undefined : deniedVersion(name, version);
+  if (reason !== undefined) fail(reason);
 }
 
 function run(cmd: string, args: string[], cwd = ROOT, env?: Record<string, string>) {
@@ -150,6 +192,7 @@ function plan(opts: { packages?: string; tag?: string }) {
   // An explicit list must be publishable as a whole; without one (tag push), publish what can be installed.
   const explicit = (opts.packages ?? '').trim() !== '';
   const wanted = requested(opts.packages).filter((p) => explicit || !blocked.has(p.name));
+  for (const p of wanted) assertAllowed(p.name, p.manifest.version);
   const refused = wanted.filter((p) => blocked.has(p.name));
   if (refused.length > 0) fail(refused.map((p) => `cannot publish ${p.name}: ${blocked.get(p.name)}`).join('\n'));
   if (opts.tag) {
@@ -270,6 +313,7 @@ function publish(p: ReturnType<typeof plan>, dryRun: boolean) {
   const condition = sourceCondition();
   const out = mkdtempSync(join(tmpdir(), 'release-'));
   for (const pkg of p.publish) {
+    assertAllowed(pkg.name, pkg.manifest.version);
     const cwd = join(ROOT, pkg.dir);
     if (!existsSync(join(cwd, 'dist/index.js'))) fail(`${pkg.name}: dist/ not built (run verify first)`);
     // The source condition is only for development (tests, typecheck, link-local): pack a manifest without it.
@@ -302,6 +346,7 @@ function publish(p: ReturnType<typeof plan>, dryRun: boolean) {
 
 function setVersion(version: string) {
   if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version)) fail(`not a version: ${version}`);
+  for (const p of PKGS) assertAllowed(p.name, version);
   for (const path of [ROOT_MANIFEST_PATH, ...PKGS.map((p) => p.path)]) {
     const manifest = readJson(path);
     if (path !== ROOT_MANIFEST_PATH) manifest.version = version;
@@ -418,10 +463,12 @@ function main() {
   }
 }
 
-try {
-  main();
-} catch (error) {
-  if (!(error instanceof ReleaseError)) throw error;
-  console.error(`release: ${error.message}`);
-  process.exit(1);
+if (import.meta.main) {
+  try {
+    main();
+  } catch (error) {
+    if (!(error instanceof ReleaseError)) throw error;
+    console.error(`release: ${error.message}`);
+    process.exit(1);
+  }
 }
