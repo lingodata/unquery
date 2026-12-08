@@ -1,0 +1,50 @@
+{
+  "name": "@unquery/mongodb",
+  "version": "0.2.0",
+  "description": "UnQuery translator to MongoDB filters (canonical Extended JSON v2), with native forms for ECSON extension types",
+  "keywords": [
+    "unquery",
+    "mongodb",
+    "filter",
+    "query",
+    "lingodata"
+  ],
+  "homepage": "https://lingodata.3gr.am/unquery/",
+  "bugs": {
+    "url": "https://github.com/lingodata/unquery/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lingodata/unquery.git",
+    "directory": "packages/mongodb"
+  },
+  "license": "Apache-2.0",
+  "author": "Gustavo Gondim",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "@unquery/source": "./src/index.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@ecson/bson": "^0.2.0",
+    "@ecson/core": "^0.2.0",
+    "@unquery/core": "workspace:^"
+  }
+}

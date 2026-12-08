@@ -10,7 +10,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "test:node": "node --conditions=@unquery/source --test \"packages/*/test/**/*.test.ts\" \"conformance/runner/**/*.test.ts\"",
+    "test:node": "node --conditions=@unquery/source --test \"packages/*/test/**/*.test.ts\" \"conformance/runner/**/*.test.ts\" \"scripts/*.test.ts\"",
     "test:bun": "bun scripts/test-bun.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "build": "tsc -b packages/*/tsconfig.build.json",
@@ -24,6 +24,7 @@
     "@ecson/bson": "^0.2.0",
     "@ecson/core": "^0.2.0",
     "@types/node": "^24",
+    "mongodb": "^7.0.0",
     "typescript": "^7.0.2"
   },
   "release": {
