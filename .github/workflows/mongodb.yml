@@ -1,6 +1,7 @@
 # Integration of the MongoDB translator (@unquery/mongodb) against a real MongoDB 8.
 #
-# Runs only when packages/mongodb, packages/core or spec/ change (and when this workflow file itself changes);
+# Runs only when packages/mongodb, packages/core or spec/ change, or the job's own inputs (the MongoDB vectors,
+# the conformance runner, the root manifest and lockfile, this workflow);
 # the trigger is path-filtered, so unrelated changes do not start a MongoDB container.
 #
 # The server is standalone (no replica set): no test uses transactions or change streams.
@@ -14,12 +15,20 @@ on:
       - 'packages/mongodb/**'
       - 'packages/core/**'
       - 'spec/**'
+      - 'conformance/vectors/mongodb/**'
+      - 'conformance/runner/**'
+      - 'package.json'
+      - 'bun.lock'
       - '.github/workflows/mongodb.yml'
   pull_request:
     paths:
       - 'packages/mongodb/**'
       - 'packages/core/**'
       - 'spec/**'
+      - 'conformance/vectors/mongodb/**'
+      - 'conformance/runner/**'
+      - 'package.json'
+      - 'bun.lock'
       - '.github/workflows/mongodb.yml'
   workflow_dispatch:
 
