@@ -48,6 +48,9 @@ const INT64_MAX = 2n ** 63n - 1n;
 const defaultCodec: Codec = createCodec();
 const bsonCodec: Codec = createCodec({ types: [bson] });
 const BSON_TAGS: ReadonlySet<string> = new Set(["$oid", "$numberDecimal", "$binary", "$timestamp", "$minKey", "$maxKey"]);
+// Nesting ceiling of a value (ECSON's own ceiling): deeper or circular input fails with SEC_LIMITS_FAIL
+// instead of overflowing the stack (filters are already bounded by assertBuiltinDepth, D20).
+const MAX_DEPTH = 1000;
 
 function noCoercion(message: string): UnQueryError {
   return new UnQueryError("NO_COERCION", "translation", message);
@@ -86,19 +89,21 @@ interface Walk {
   // Objects of a filter operand: one key only (S15), keys checked with OPS_CORE. Of a document: any
   // number of keys, `undefined` members left out (NULL_UNDEFINED).
   document: boolean;
+  depth: number;
 }
 
 // A value without a core BSON form, written as its ECSON typed value: BSON tags are canonical Extended
 // JSON v2 already; anything else is the provider's (nativeValue), then the default's, or fails.
 function encodeTyped(value: unknown, walk: Walk): Ejson {
   let tree: unknown;
+  let reason = "";
   try {
     tree = walk.codec.encode(value);
-  } catch {
-    tree = undefined;
+  } catch (error) {
+    reason = ` (${error instanceof Error ? error.message : String(error)})`;
   }
   const type = typeOf(value);
-  if (!isTypedValue(tree)) throw noCoercion(`the MongoDB translator has no storage mapping for the type "${type}"`);
+  if (!isTypedValue(tree)) throw noCoercion(`the MongoDB translator has no storage mapping for the type "${type}"${reason}`);
   const tag = Object.keys(tree)[0] as string;
   const payload = tree[tag] as JsonValue;
   if (BSON_TAGS.has(tag)) {
@@ -108,8 +113,10 @@ function encodeTyped(value: unknown, walk: Walk): Ejson {
       throw noCoercion(`the MongoDB translator has no storage mapping for the tag "${tag}" with this value`);
     }
   }
-  const context: NativeContext = { tag, payload, value, encode: (nested) => encode(nested, walk) };
-  const native = walk.native?.(context) ?? defaultNativeValue(context);
+  const context: NativeContext = { tag, payload, value, encode: (nested) => encode(nested, { ...walk, depth: walk.depth + 1 }) };
+  // `null` is a form too (an empty reference stored as null); only `undefined` falls back.
+  const provided = walk.native?.(context);
+  const native = provided !== undefined ? provided : defaultNativeValue(context);
   if (native === undefined) {
     throw noCoercion(`the MongoDB translator has no storage mapping for the tag "${tag}" (type "${type}"); a provider can give one with the nativeValue option`);
   }
@@ -117,6 +124,7 @@ function encodeTyped(value: unknown, walk: Walk): Ejson {
 }
 
 function encode(value: unknown, walk: Walk): Ejson {
+  if (walk.depth > MAX_DEPTH) throw new UnQueryError("SEC_LIMITS_FAIL", "limit", `a value nested deeper than ${MAX_DEPTH} levels (or circular) cannot be encoded`);
   const type = typeOf(value);
   switch (type) {
     case "null":
@@ -127,7 +135,7 @@ function encode(value: unknown, walk: Walk): Ejson {
       return encodeNumber(value as number);
     case "array":
       // NULL_UNDEFINED_ELEMENT: an undefined element of a document is null, as the driver writes it.
-      return (value as unknown[]).map((v) => (walk.document && v === undefined ? null : encode(v, walk)));
+      return (value as unknown[]).map((v) => (walk.document && v === undefined ? null : encode(v, { ...walk, depth: walk.depth + 1 })));
     case "object":
       return encodeObject(value as Record<string, unknown>, walk);
     case "date": {
@@ -155,6 +163,7 @@ function encodeObject(object: Record<string, unknown>, walk: Walk): Ejson {
   }
   const result: { [key: string]: Ejson } = {};
   for (const key of keys) {
+    if (walk.document && key.includes("\0")) throw new UnQueryError("PATH_DOT_NOTATION", "translation", "a member name with U+0000 cannot be stored in BSON");
     if (key.startsWith("$") || key.includes(".")) {
       // A filter operand would be read as an operator or a path (SEC_BOUND_PARAMETERS); a stored member
       // could not be reached by a filter path (PATH_DOT_NOTATION).
@@ -162,7 +171,7 @@ function encodeObject(object: Record<string, unknown>, walk: Walk): Ejson {
       throw new UnQueryError("OPS_CORE", "translation", `object operand key "${key}" must not start with "$" or contain "."`);
     }
     // defineProperty keeps a key such as "__proto__" as an own property
-    Object.defineProperty(result, key, { value: encode(object[key], walk), enumerable: true, writable: true, configurable: true });
+    Object.defineProperty(result, key, { value: encode(object[key], { ...walk, depth: walk.depth + 1 }), enumerable: true, writable: true, configurable: true });
   }
   return result;
 }
@@ -177,7 +186,7 @@ function encodeObject(object: Record<string, unknown>, walk: Walk): Ejson {
  * {@link defaultNativeValue}, and fails with NO_COERCION when neither gives a form.
  */
 export function encodeOperand(value: unknown, options?: MongoOptions): Ejson {
-  return encode(value, { codec: options?.ecson ?? defaultCodec, native: options?.nativeValue, document: false });
+  return encode(value, { codec: options?.ecson ?? defaultCodec, native: options?.nativeValue, document: false, depth: 0 });
 }
 
 /**
@@ -188,5 +197,5 @@ export function encodeOperand(value: unknown, options?: MongoOptions): Ejson {
  * (PATH_DOT_NOTATION): no filter path could reach it.
  */
 export function encodeValue(value: unknown, options?: MongoOptions): Ejson {
-  return encode(value, { codec: options?.ecson ?? defaultCodec, native: options?.nativeValue, document: true });
+  return encode(value, { codec: options?.ecson ?? defaultCodec, native: options?.nativeValue, document: true, depth: 0 });
 }

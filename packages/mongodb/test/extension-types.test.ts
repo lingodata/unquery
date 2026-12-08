@@ -157,3 +157,19 @@ test("encodeValue writes documents with the same mapping (REPR_NATIVE_STORAGE)",
   assertCode(() => encodeValue({ a: () => 1 }), "NO_COERCION", "translation");
   assertCode(() => encodeValue(new Decimal128("1")), "NO_COERCION", "translation"); // without the @ecson/bson codec
 });
+
+test("a nativeValue that returns null gives null; only undefined falls back", () => {
+  const nativeValue: NativeValue = ({ tag, payload }) => (tag === "$rel" && payload === null ? null : undefined);
+  assert.deepEqual(encodeValue({ a: new Rel(null) }, { nativeValue }), { a: null });
+  assertCode(() => encodeValue({ a: new Rel(null) }), "NO_COERCION", "translation");
+});
+
+test("deep or circular values fail with SEC_LIMITS_FAIL, not RangeError", () => {
+  let deep: unknown = 1;
+  for (let i = 0; i < 200_000; i++) deep = [deep];
+  assertCode(() => encodeValue({ a: deep }), "SEC_LIMITS_FAIL", "limit");
+  const circular: Record<string, unknown> = {};
+  circular.self = circular;
+  assertCode(() => encodeValue(circular), "SEC_LIMITS_FAIL", "limit");
+  assertCode(() => encodeValue({ ["a\0b"]: 1 }), "PATH_DOT_NOTATION", "translation");
+});

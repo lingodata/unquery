@@ -60,7 +60,8 @@ interface NativeContext {
 
 - `toMongoFilter`: translates the filter. Fails with `UnQueryError`: `OPS_UNSUPPORTED_FAIL` (category `unsupported`) for an operator outside `supportedOperators`; `JSON_OPERANDS_IN_MODEL` or the operator rules (category `operand`) for an operand that is invalid in the codec's model; and, with category `translation`, the code of the rule MongoDB cannot meet exactly (`PATH_INDEX`, `PATH_NUMERIC_SEGMENT`, `PATH_DOT_NOTATION`, `PATH_ARRAYS`, `ELEM_MATCH`, `NULL_UNDEFINED_OPERAND`, `REGEX_UNSUPPORTED_FAIL`, `OPS_CORE`, `NO_COERCION`).
 - `encodeOperand`: the operand encoder used by the translator, exported for those who build filters by hand.
-- `encodeValue`: a value to store (a document or a member), with the operand mapping; objects keep every member in order, an `undefined` member is left out and an `undefined` element is `null` (`NULL_UNDEFINED`, `NULL_UNDEFINED_ELEMENT`); a member name that starts with `$` or holds `.` fails with `PATH_DOT_NOTATION`, because no filter path could reach it.
+- `encodeValue`: a value to store (a document or a member), with the operand mapping; objects keep every member in order, an `undefined` member is left out and an `undefined` element is `null` (`NULL_UNDEFINED`, `NULL_UNDEFINED_ELEMENT`); a member name that starts with `$` or holds `.` fails with `PATH_DOT_NOTATION`, because no filter path could reach it, and so does one with U+0000 (BSON cannot store it).
+- Both encoders fail with `SEC_LIMITS_FAIL` (category `limit`) on a value nested deeper than 1000 levels or circular, instead of overflowing the stack. A `nativeValue` that returns `null` stores `null`; only `undefined` falls back to the default.
 - `defaultNativeValue`: the default native forms (below), for a `nativeValue` that composes them.
 - `conformance`: meets the Core level and the Array and Regex sets (CONFORMANCE_DECLARE).
 
@@ -91,7 +92,8 @@ toMongoFilter(filter, { ecson, nativeValue });
 
 ## Known limits
 
-- **S14 (numeric types).** MongoDB compares int32, int64, double and Decimal128 as a single family, so `5` matches `5.0`, `NumberLong(5)` and `NumberDecimal("5")`. The translator emits native comparisons and assumes each field stores a single ECSON numeric type; a field that mixes number, `$bigint` and `$numberDecimal` may match across types.
+- **S14 (numeric types).** MongoDB compares int32, int64, double and Decimal128 as a single family, so `5` matches `5.0`, `NumberLong(5)` and `NumberDecimal("5")`. The translator emits native comparisons and assumes each field stores a single ECSON numeric type; a field that mixes number, `$bigint` and `$numberDecimal` may match across types. The same holds for the `$id` of a DBRef: a reference to `id: 5` matches one to `id: 5n`.
+- **Canonical BSON forms.** BSON values are written canonically (`$oid` in lowercase). Without `@ecson/bson`, the evaluator compares a `$oid` read as an unknown tag by its raw text, so an operand or document with uppercase hexadecimal compares differently in memory than in MongoDB; with the `@ecson/bson` codec both are canonical.
 - **S15 (key order).** MongoDB compares documents by key order, and the model by equality of key sets. For this reason an object operand with more than one key fails instead of giving a result different from the in-memory evaluation. DBRefs are written always in the same order (`$ref`, `$id`).
 
 ## Conformance and tests
