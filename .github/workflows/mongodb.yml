@@ -1,0 +1,75 @@
+# Integration of the MongoDB translator (@unquery/mongodb) against a real MongoDB 8.
+#
+# Runs only when packages/mongodb, packages/core or spec/ change (and when this workflow file itself changes);
+# the trigger is path-filtered, so unrelated changes do not start a MongoDB container.
+#
+# The server is standalone (no replica set): no test uses transactions or change streams.
+# The integration test fails instead of skipping (UNQUERY_MONGODB_REQUIRED=1) when the server or the driver is missing.
+name: mongodb
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'packages/mongodb/**'
+      - 'packages/core/**'
+      - 'spec/**'
+      - '.github/workflows/mongodb.yml'
+  pull_request:
+    paths:
+      - 'packages/mongodb/**'
+      - 'packages/core/**'
+      - 'spec/**'
+      - '.github/workflows/mongodb.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mongodb-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    services:
+      mongodb:
+        image: mongo:8
+        ports: ['27017:27017']
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ ping: 1 }).ok'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.2.19
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      - name: Unit tests and vectors
+        run: node --conditions=@unquery/source --test "packages/mongodb/test/**/*.test.ts" "conformance/runner/**/*.test.ts"
+
+      - name: Integration (Node)
+        env:
+          UNQUERY_MONGODB_URL: mongodb://localhost:27017
+          UNQUERY_MONGODB_REQUIRED: '1'
+        run: node --conditions=@unquery/source --test packages/mongodb/test/integration.test.ts
+
+      - name: Integration (Bun)
+        env:
+          UNQUERY_MONGODB_URL: mongodb://localhost:27017
+          UNQUERY_MONGODB_REQUIRED: '1'
+        run: bun test --conditions=@unquery/source ./packages/mongodb/test/integration.test.ts
