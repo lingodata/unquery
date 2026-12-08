@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "spec": "unquery",
+  "specVersion": "0.1.0",
+  "title": "MongoDB translator: $rel and $error with the References and Error type sets turned off (D49, D51)",
+  "descriptions": {"note": "The file declares no typeSets, so the runner gives the parser and the translator a codec with the core type set only: $rel and $error are unknown tags, and a Rel or an error object is a class the codec does not know."},
+  "cases": [
+    {"name": "$rel read as an unknown tag still becomes a DBRef", "rule": "PROVIDER_EXACT_OR_FAIL", "op": "translateMongo", "input": {"author": {"$rel": {"collection": "users", "id": "u1"}}}, "expect": {"author": {"$eq": {"$ref": "users", "$id": "u1"}}}, "note": "it compares equal to the same Rel (D49), so it has the same form"},
+    {"name": "an Error is outside the model when the Error set is off", "rule": "JSON_OPERANDS_IN_MODEL", "op": "translateMongoModel", "input": {"path": ["e"], "op": "eq", "operand": {"type": "error", "name": "RangeError", "message": "x"}}, "error": {"rule": "JSON_OPERANDS_IN_MODEL", "category": "operand"}},
+    {"name": "a Rel is outside the model when the References set is off", "rule": "JSON_OPERANDS_IN_MODEL", "op": "translateMongoModel", "input": {"path": ["a"], "op": "eq", "operand": {"type": "rel", "value": {"collection": "users", "id": "u1"}}}, "error": {"rule": "JSON_OPERANDS_IN_MODEL", "category": "operand"}}
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "format": 1,
+  "spec": "unquery",
+  "specVersion": "0.1.0",
+  "title": "MongoDB translator: values of the BSON, References and Error type sets with the parser's codec (D51)",
+  "typeSets": ["bson", "references", "error"],
+  "descriptions": {"note": "Every case loads the bson, references and error type sets: the runner gives the parser and the translator a codec with exactly them. Host value descriptions are ECSON's: { \"type\": \"bson.decimal128\", \"value\": \"9.99\" } is a Decimal128, { \"type\": \"bson.objectId\", \"hex\": \"...\" } an ObjectId, { \"type\": \"rel\", \"value\": <JSON> } a Rel. BSON values become their canonical Extended JSON v2 forms; a $rel collection object with one id is a DBRef (the default native form); other values without a BSON form fail."},
+  "cases": [
+    {"name": "Decimal128 is $numberDecimal", "rule": ["EQUALITY_DECIMAL", "TYPE_UNSUPPORTED_FAIL"], "op": "translateMongo", "input": {"p": {"$numberDecimal": "9.99"}}, "expect": {"p": {"$eq": {"$numberDecimal": "9.99"}}}},
+    {"name": "Decimal128 range operand", "rule": ["EQUALITY_DECIMAL", "ORDER_TYPES"], "op": "translateMongo", "input": {"p": {"@gte": {"$numberDecimal": "10"}}}, "expect": {"p": {"$gte": {"$numberDecimal": "10"}}}},
+    {"name": "Decimal128 inside a list", "rule": "EQUALITY_DECIMAL", "op": "translateMongo", "input": {"p": {"@in": [{"$numberDecimal": "1.0"}, {"$numberDecimal": "-0"}]}}, "expect": {"p": {"$in": [{"$numberDecimal": "1.0"}, {"$numberDecimal": "-0"}]}}},
+    {"name": "hand-built Decimal128 operand", "rule": "EQUALITY_DECIMAL", "op": "translateMongoModel", "input": {"path": ["p"], "op": "lt", "operand": {"type": "bson.decimal128", "value": "0.5"}}, "expect": {"p": {"$lt": {"$numberDecimal": "0.5"}}}},
+    {"name": "ObjectId is $oid in lowercase", "rule": "PROVIDER_EXACT_OR_FAIL", "op": "translateMongo", "input": {"_id": {"$oid": "507F1F77BCF86CD799439011"}}, "expect": {"_id": {"$eq": {"$oid": "507f1f77bcf86cd799439011"}}}},
+    {"name": "hand-built ObjectId operand", "rule": "PROVIDER_EXACT_OR_FAIL", "op": "translateMongoModel", "input": {"path": ["_id"], "op": "in", "operand": [{"type": "bson.objectId", "hex": "507f1f77bcf86cd799439011"}]}, "expect": {"_id": {"$in": [{"$oid": "507f1f77bcf86cd799439011"}]}}},
+    {"name": "ObjectId range operand fails", "rule": "ORDER_TYPES", "op": "translateMongo", "input": {"_id": {"@gt": {"$oid": "507f1f77bcf86cd799439011"}}}, "error": {"rule": "ORDER_TYPES", "category": "operand"}},
+    {"name": "Binary is $binary", "rule": "PROVIDER_EXACT_OR_FAIL", "op": "translateMongo", "input": {"b": {"$binary": {"base64": "AQID", "subType": "04"}}}, "expect": {"b": {"$eq": {"$binary": {"base64": "AQID", "subType": "04"}}}}},
+    {"name": "Timestamp is $timestamp", "rule": "PROVIDER_EXACT_OR_FAIL", "op": "translateMongo", "input": {"ts": {"$timestamp": {"t": 5, "i": 1}}}, "expect": {"ts": {"$eq": {"$timestamp": {"t": 5, "i": 1}}}}},
+    {"name": "MinKey and MaxKey", "rule": "PROVIDER_EXACT_OR_FAIL", "op": "translateMongo", "input": {"k": {"@in": [{"$minKey": 1}, {"$maxKey": 1}]}}, "expect": {"k": {"$in": [{"$minKey": 1}, {"$maxKey": 1}]}}},
+    {"name": "a $rel collection object with one id is a DBRef", "rule": "PROVIDER_EXACT_OR_FAIL", "op": "translateMongo", "input": {"author": {"$rel": {"collection": "users", "id": {"$oid": "507f1f77bcf86cd799439011"}}}}, "expect": {"author": {"$eq": {"$ref": "users", "$id": {"$oid": "507f1f77bcf86cd799439011"}}}}},
+    {"name": "hand-built Rel operand", "rule": "PROVIDER_EXACT_OR_FAIL", "op": "translateMongoModel", "input": {"path": ["author"], "op": "ne", "operand": {"type": "rel", "value": {"collection": "users", "id": "u1"}}}, "expect": {"author": {"$ne": {"$ref": "users", "$id": "u1"}}}},
+    {"name": "a $rel URI has no MongoDB form", "rule": ["TYPE_UNSUPPORTED_FAIL", "PROVIDER_EXACT_OR_FAIL"], "op": "translateMongo", "input": {"author": {"$rel": "https://example.test/users/alice"}}, "error": {"rule": "NO_COERCION", "category": "translation"}},
+    {"name": "a $rel with ids has no exact MongoDB form", "rule": ["TYPE_UNSUPPORTED_FAIL", "PROVIDER_EXACT_OR_FAIL"], "op": "translateMongo", "input": {"tags": {"$rel": {"collection": "tags", "ids": ["a", "b"]}}}, "error": {"rule": "NO_COERCION", "category": "translation"}},
+    {"name": "a $rel with data has no exact MongoDB form", "rule": ["TYPE_UNSUPPORTED_FAIL", "PROVIDER_EXACT_OR_FAIL"], "op": "translateMongo", "input": {"author": {"$rel": {"collection": "users", "id": "u1", "data": {"name": "Ana"}}}}, "error": {"rule": "NO_COERCION", "category": "translation"}},
+    {"name": "an $error has no MongoDB form", "rule": "TYPE_UNSUPPORTED_FAIL", "op": "translateMongo", "input": {"e": {"$error": {"name": "TypeError", "message": "x"}}}, "error": {"rule": "NO_COERCION", "category": "translation"}}
+  ]
+}

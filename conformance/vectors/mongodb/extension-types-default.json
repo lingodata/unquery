@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "spec": "unquery",
+  "specVersion": "0.1.0",
+  "title": "MongoDB translator: References and Error with the default codec (D49, D51)",
+  "typeSets": ["references", "error"],
+  "descriptions": {"note": "The file declares exactly the References and Error type sets, on by default in every @ecson/core codec, so the runner gives the parser and the translator no codec. { \"type\": \"error\", \"name\", \"message\" } is a native error."},
+  "cases": [
+    {"name": "without a codec a $rel collection object with one id is a DBRef", "rule": "PROVIDER_EXACT_OR_FAIL", "op": "translateMongo", "input": {"author": {"$rel": {"collection": "users", "id": "u1"}}}, "expect": {"author": {"$eq": {"$ref": "users", "$id": "u1"}}}},
+    {"name": "a $bigint id is $numberLong inside the DBRef", "rule": "PROVIDER_EXACT_OR_FAIL", "op": "translateMongo", "input": {"author": {"@in": [{"$rel": {"collection": "users", "id": {"$bigint": "42"}}}, null]}}, "expect": {"author": {"$in": [{"$ref": "users", "$id": {"$numberLong": "42"}}, null]}}},
+    {"name": "a $rel link object has no MongoDB form", "rule": ["TYPE_UNSUPPORTED_FAIL", "PROVIDER_EXACT_OR_FAIL"], "op": "translateMongo", "input": {"author": {"$rel": {"href": "https://example.test/users/alice"}}}, "error": {"rule": "NO_COERCION", "category": "translation"}},
+    {"name": "a hand-built Error operand has no MongoDB form", "rule": "TYPE_UNSUPPORTED_FAIL", "op": "translateMongoModel", "input": {"path": ["e"], "op": "eq", "operand": {"type": "error", "name": "RangeError", "message": "x"}}, "error": {"rule": "NO_COERCION", "category": "translation"}},
+    {"name": "$numberDecimal is a core decimal without @ecson/bson", "rule": "EQUALITY_DECIMAL", "op": "translateMongo", "input": {"p": {"@lt": {"$numberDecimal": "2.5"}}}, "expect": {"p": {"$lt": {"$numberDecimal": "2.5"}}}}
+  ]
+}
