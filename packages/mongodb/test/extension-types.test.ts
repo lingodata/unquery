@@ -6,6 +6,7 @@ import { createCodec, Rel, UnknownTag } from "@ecson/core";
 import { condition, evaluate, parseJsonFilter } from "@unquery/core";
 import type { JsonValue } from "@unquery/core";
 import { assertCode } from "../../core/test/helpers.ts";
+import { num, numIn, plainOf } from "./forms.ts";
 import { defaultNativeValue, encodeOperand, encodeValue, toMongoFilter, type Ejson, type NativeValue } from "@unquery/mongodb";
 
 const withBson = createCodec({ types: [bson] });
@@ -16,7 +17,7 @@ const OID = "507f1f77bcf86cd799439011";
 const t = (input: Record<string, JsonValue>, ecson = withBson) => toMongoFilter(parseJsonFilter(input, { ecson }), { ecson });
 
 test("BSON values of @ecson/bson become their canonical Extended JSON v2 forms", () => {
-  assert.deepEqual(t({ p: { $numberDecimal: "1.50" } }), { p: { $eq: { $numberDecimal: "1.50" } } });
+  assert.deepEqual(t({ p: { $numberDecimal: "1.50" } }), num("p", "$eq", { $numberDecimal: "1.50" }));
   assert.deepEqual(t({ _id: { $oid: OID.toUpperCase() } }), { _id: { $eq: { $oid: OID } } });
   assert.deepEqual(t({ b: { $binary: { base64: "AQID", subType: "04" } } }), { b: { $eq: { $binary: { base64: "AQID", subType: "04" } } } });
   assert.deepEqual(t({ ts: { $timestamp: { t: 5, i: 1 } } }), { ts: { $eq: { $timestamp: { t: 5, i: 1 } } } });
@@ -25,8 +26,8 @@ test("BSON values of @ecson/bson become their canonical Extended JSON v2 forms",
 });
 
 test("a Decimal128 range operand is translated with the codec (EQUALITY_DECIMAL, ORDER_TYPES)", () => {
-  assert.deepEqual(t({ p: { "@gt": { $numberDecimal: "10.5" } } }), { p: { $gt: { $numberDecimal: "10.5" } } });
-  assert.deepEqual(t({ p: { "@in": [{ $numberDecimal: "1" }, { $oid: OID }] } }), { p: { $in: [{ $numberDecimal: "1" }, { $oid: OID }] } });
+  assert.deepEqual(t({ p: { "@gt": { $numberDecimal: "10.5" } } }), num("p", "$gt", { $numberDecimal: "10.5" }));
+  assert.deepEqual(t({ p: { "@in": [{ $numberDecimal: "1" }, { $oid: OID }] } }), { $or: [{ p: { $in: [{ $oid: OID }] } }, ...numIn("p", [{ $numberDecimal: "1" }]).$or] });
 });
 
 test("hand-built conditions with @ecson/bson class values", () => {
@@ -40,7 +41,8 @@ test("hand-built conditions with @ecson/bson class values", () => {
     [new MaxKey(), { $maxKey: 1 }],
   ];
   for (const [value, form] of cases) {
-    assert.deepEqual(toMongoFilter(condition(["a"], "eq", value, withBson), options), { a: { $eq: form } });
+    const expected = value instanceof Decimal128 ? num("a", "$eq", form) : { a: { $eq: form } };
+    assert.deepEqual(toMongoFilter(condition(["a"], "eq", value, withBson), options), expected);
     assert.deepEqual(encodeOperand(value, options), form);
   }
 });
@@ -63,10 +65,11 @@ test("BSON tags read as unknown tags are validated through @ecson/bson", () => {
 test("default: a $rel collection object with one id is a DBRef (D51)", () => {
   assert.deepEqual(t({ author: { $rel: { collection: "users", id: "u1" } } }, undefined), { author: { $eq: { $ref: "users", $id: "u1" } } });
   assert.deepEqual(t({ author: { $rel: { collection: "users", id: { $oid: OID } } } }, undefined), { author: { $eq: { $ref: "users", $id: { $oid: OID } } } });
-  assert.deepEqual(t({ author: { $rel: { collection: "users", id: { $bigint: "42" } } } }, undefined), {
+  // A numeric id: the same DBRef, and an `$expr` on the type of `$id` (D53).
+  assert.deepEqual(plainOf(t({ author: { $rel: { collection: "users", id: { $bigint: "42" } } } }, undefined)), {
     author: { $eq: { $ref: "users", $id: { $numberLong: "42" } } },
   });
-  assert.deepEqual(toMongoFilter(condition(["author"], "eq", new Rel({ collection: "users", id: 7 }))), { author: { $eq: { $ref: "users", $id: { $numberInt: "7" } } } });
+  assert.deepEqual(plainOf(toMongoFilter(condition(["author"], "eq", new Rel({ collection: "users", id: 7 })))), { author: { $eq: { $ref: "users", $id: { $numberInt: "7" } } } });
   // Same form whether $rel is a Rel or, with the References set off, an unknown tag (they compare equal, D49).
   assert.deepEqual(t({ author: { $rel: { collection: "users", id: "u1" } } }, setsOff), { author: { $eq: { $ref: "users", $id: "u1" } } });
   assert.deepEqual(t({ author: { "@in": [{ $rel: { collection: "users", id: "u1" } }, null] } }, undefined), {
@@ -125,7 +128,7 @@ test("the elemMatch check over an element without fields uses the codec", () => 
   const ecson = withBson;
   const filter = parseJsonFilter({ items: { "@elemMatch": { price: { $numberDecimal: "1.5" } } } }, { ecson });
   assert.equal(evaluate(filter, { items: [{ price: new Decimal128("1.50") }] }, { ecson }), true);
-  assert.deepEqual(toMongoFilter(filter, { ecson }), { items: { $elemMatch: { price: { $eq: { $numberDecimal: "1.5" } } } } });
+  assert.deepEqual(toMongoFilter(filter, { ecson }), { items: { $elemMatch: num("price", "$eq", { $numberDecimal: "1.5" }) } });
 });
 
 test("encodeValue writes documents with the same mapping (REPR_NATIVE_STORAGE)", () => {

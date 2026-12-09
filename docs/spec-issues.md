@@ -117,6 +117,7 @@ Format: file, rule, problem, adopted interpretation, proposal.
 - **Status:** resolved by the spec on 2026-11-27 (note "For providers" in section 1.3 cites the numeric family of MongoDB and says to document the assumption or check the type). No change: the translator documents the assumption.
 - **Deferred:** 2026-12-01 (D48): only the MongoDB translator was concerned; it left the repository and returns with the CRUD API providers.
 - **Reopened:** 2026-12-08 (D50): the MongoDB translator is back; the assumption is documented again in its README. It also covers `Decimal128` from `@ecson/bson` and the core decimal, which MongoDB compares with the other numbers (D51).
+- **Resolved:** 2026-12-09 (D53), no spec change: the translator no longer assumes anything about the stored types. Every numeric comparison (and every `like` and `regex`, which MongoDB's `$regex` would also match against a stored regular expression) restricts the stored value to the operand's BSON types for the same value it compares (`$elemMatch` per array on the path, `$not: { $type: "array" }` otherwise), and array or object operands holding numbers add an `$expr` with the types at each position. The guard with `$type` that the Interpretation above calls not exact on arrays is exact in this form. What cannot be made exact in one query (such operands inside `elemMatch`, typed comparisons on paths of more than six segments) fails at translation (`PROVIDER_EXACT_OR_FAIL`), never by looking at data.
 
 ## S15 MongoDB compares documents by key order
 

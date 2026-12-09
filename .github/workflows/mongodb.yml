@@ -4,8 +4,9 @@
 # the conformance runner, the root manifest and lockfile, this workflow);
 # the trigger is path-filtered, so unrelated changes do not start a MongoDB container.
 #
-# The server is standalone (no replica set): no test uses transactions or change streams.
-# The integration test fails instead of skipping (UNQUERY_MONGODB_REQUIRED=1) when the server or the driver is missing.
+# Two jobs: a standalone server and a single-node replica set (D53: the exact forms of typed comparisons are checked
+# on both deployments). The integration tests fail instead of skipping (UNQUERY_MONGODB_REQUIRED=1) when the server
+# or the driver is missing.
 name: mongodb
 
 on:
@@ -75,10 +76,55 @@ jobs:
         env:
           UNQUERY_MONGODB_URL: mongodb://localhost:27017
           UNQUERY_MONGODB_REQUIRED: '1'
-        run: node --conditions=@unquery/source --test packages/mongodb/test/integration.test.ts
+        run: node --conditions=@unquery/source --test packages/mongodb/test/integration.test.ts packages/mongodb/test/exact-types.test.ts
 
       - name: Integration (Bun)
         env:
           UNQUERY_MONGODB_URL: mongodb://localhost:27017
           UNQUERY_MONGODB_REQUIRED: '1'
-        run: bun test --conditions=@unquery/source ./packages/mongodb/test/integration.test.ts
+        run: |
+          bun test --conditions=@unquery/source ./packages/mongodb/test/integration.test.ts
+          bun test --conditions=@unquery/source ./packages/mongodb/test/exact-types.test.ts
+
+  replica-set:
+    runs-on: ubuntu-latest
+    env:
+      UNQUERY_MONGODB_URL: mongodb://localhost:27017/?replicaSet=rs0&directConnection=true
+      UNQUERY_MONGODB_REQUIRED: '1'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Start a single-node replica set
+        run: |
+          # Runs a command once a second until it succeeds, at most 60 times.
+          wait_for() {
+            for _ in $(seq 60); do
+              if "$@"; then return 0; fi
+              sleep 1
+            done
+            echo "gave up after 60 tries: $*" >&2
+            return 1
+          }
+          docker run -d --name mongo -p 27017:27017 mongo:8 --replSet rs0 --bind_ip_all
+          wait_for docker exec mongo mongosh --quiet --eval "db.adminCommand('ping')"
+          docker exec mongo mongosh --quiet --eval 'rs.initiate({ _id: "rs0", members: [{ _id: 0, host: "localhost:27017" }] })'
+          wait_for sh -c '[ "$(docker exec mongo mongosh --quiet --eval "db.hello().isWritablePrimary")" = "true" ]'
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.2.19
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Integration (Node)
+        run: node --conditions=@unquery/source --test packages/mongodb/test/integration.test.ts packages/mongodb/test/exact-types.test.ts
+
+      - name: Integration (Bun)
+        run: |
+          bun test --conditions=@unquery/source ./packages/mongodb/test/integration.test.ts
+          bun test --conditions=@unquery/source ./packages/mongodb/test/exact-types.test.ts

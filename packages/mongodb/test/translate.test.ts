@@ -1,30 +1,32 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { Rel } from "@ecson/core";
 import { and, condition, elementCondition, nor, not, or, parseJsonFilter, UnQueryError } from "@unquery/core";
 import type { Filter, JsonValue } from "@unquery/core";
 import { assertCode } from "../../core/test/helpers.ts";
+import { num, numIn, plainOf, str, typed } from "./forms.ts";
 import { conformance, supportedOperators, toMongoFilter } from "@unquery/mongodb";
 
 const t = (input: Record<string, JsonValue>) => toMongoFilter(parseJsonFilter(input));
 const int = (n: number) => ({ $numberInt: String(n) });
 
-test("eq number as $numberInt", () => assert.deepEqual(t({ a: 5 }), { a: { $eq: int(5) } }));
+test("eq number as $numberInt", () => assert.deepEqual(t({ a: 5 }), num("a", "$eq", int(5))));
 
 test("non-int32 numbers as $numberDouble", () => {
-  assert.deepEqual(t({ a: 1.5 }), { a: { $eq: { $numberDouble: "1.5" } } });
-  assert.deepEqual(t({ a: 2 ** 40 }), { a: { $eq: { $numberDouble: "1099511627776" } } });
-  assert.deepEqual(t({ a: 2 ** 31 }), { a: { $eq: { $numberDouble: "2147483648" } } });
-  assert.deepEqual(t({ a: -(2 ** 31) }), { a: { $eq: int(-(2 ** 31)) } });
-  assert.deepEqual(t({ a: 2 ** 31 - 1 }), { a: { $eq: int(2 ** 31 - 1) } });
+  assert.deepEqual(t({ a: 1.5 }), num("a", "$eq", { $numberDouble: "1.5" }));
+  assert.deepEqual(t({ a: 2 ** 40 }), num("a", "$eq", { $numberDouble: "1099511627776" }));
+  assert.deepEqual(t({ a: 2 ** 31 }), num("a", "$eq", { $numberDouble: "2147483648" }));
+  assert.deepEqual(t({ a: -(2 ** 31) }), num("a", "$eq", int(-(2 ** 31))));
+  assert.deepEqual(t({ a: 2 ** 31 - 1 }), num("a", "$eq", int(2 ** 31 - 1)));
 });
 
 test("special doubles", () => {
   const d = (n: number) => toMongoFilter(condition(["a"], "eq", n));
-  assert.deepEqual(d(Infinity), { a: { $eq: { $numberDouble: "Infinity" } } });
-  assert.deepEqual(d(-Infinity), { a: { $eq: { $numberDouble: "-Infinity" } } });
-  assert.deepEqual(d(NaN), { a: { $eq: { $numberDouble: "NaN" } } });
-  assert.deepEqual(d(-0), { a: { $eq: { $numberDouble: "-0.0" } } });
-  assert.deepEqual(d(0), { a: { $eq: int(0) } });
+  assert.deepEqual(d(Infinity), num("a", "$eq", { $numberDouble: "Infinity" }));
+  assert.deepEqual(d(-Infinity), num("a", "$eq", { $numberDouble: "-Infinity" }));
+  assert.deepEqual(d(NaN), num("a", "$eq", { $numberDouble: "NaN" }));
+  assert.deepEqual(d(-0), num("a", "$eq", { $numberDouble: "-0.0" }));
+  assert.deepEqual(d(0), num("a", "$eq", int(0)));
 });
 
 test("string and boolean operands are direct", () => {
@@ -35,55 +37,51 @@ test("string and boolean operands are direct", () => {
 test("eq null is native", () => assert.deepEqual(t({ a: null }), { a: null }));
 
 test("ne, in, nin, ranges, exists", () => {
-  assert.deepEqual(t({ a: { "@ne": 1 } }), { a: { $ne: int(1) } });
+  assert.deepEqual(t({ a: { "@ne": 1 } }), { $nor: [num("a", "$eq", int(1))] });
   assert.deepEqual(t({ a: { "@ne": null } }), { a: { $ne: null } });
-  assert.deepEqual(t({ a: { "@in": [1, "x", null] } }), { a: { $in: [int(1), "x", null] } });
-  assert.deepEqual(t({ a: { "@nin": [1, 2] } }), { a: { $nin: [int(1), int(2)] } });
-  assert.deepEqual(t({ a: { "@gt": 1 } }), { a: { $gt: int(1) } });
-  assert.deepEqual(t({ a: { "@gte": 1 } }), { a: { $gte: int(1) } });
+  assert.deepEqual(t({ a: { "@in": [1, "x", null] } }), { $or: [{ a: { $in: ["x", null] } }, ...numIn("a", [int(1)]).$or] });
+  assert.deepEqual(t({ a: { "@nin": [1, 2] } }), { $nor: [numIn("a", [int(1), int(2)])] });
+  assert.deepEqual(t({ a: { "@nin": ["x", null] } }), { a: { $nin: ["x", null] } });
+  assert.deepEqual(t({ a: { "@ne": "x" } }), { a: { $ne: "x" } });
+  assert.deepEqual(t({ a: { "@gt": 1 } }), num("a", "$gt", int(1)));
+  assert.deepEqual(t({ a: { "@gte": 1 } }), num("a", "$gte", int(1)));
   assert.deepEqual(t({ a: { "@lt": "m" } }), { a: { $lt: "m" } });
-  assert.deepEqual(t({ a: { "@lte": 1.5 } }), { a: { $lte: { $numberDouble: "1.5" } } });
+  assert.deepEqual(t({ a: { "@lte": 1.5 } }), num("a", "$lte", { $numberDouble: "1.5" }));
   assert.deepEqual(t({ a: { "@exists": false } }), { a: { $exists: false } });
   assert.deepEqual(t({ a: { "@exists": true } }), { a: { $exists: true } });
 });
 
 test("array and object operands are encoded recursively", () => {
-  assert.deepEqual(t({ a: [1, [2, "x"]] }), { a: { $eq: [int(1), [int(2), "x"]] } });
-  assert.deepEqual(t({ a: { b: 1 } }), { a: { $eq: { b: int(1) } } });
+  assert.deepEqual(plainOf(t({ a: [1, [2, "x"]] })), { a: { $eq: [int(1), [int(2), "x"]] } });
+  assert.deepEqual(plainOf(t({ a: { b: 1 } })), { a: { $eq: { b: int(1) } } });
   assert.deepEqual(t({ a: { "@eq": {} } }), { a: { $eq: {} } });
   assert.deepEqual(t({ a: [{ b: [null] }] }), { a: { $eq: [{ b: [null] }] } });
 });
 
 test("like becomes an anchored dotall regex", () =>
-  assert.deepEqual(t({ s: { "@like": "a.b%_" } }), {
-    s: { $regex: { $regularExpression: { pattern: "\\Aa\\.b.*.\\z", options: "s" } } },
-  }));
+  assert.deepEqual(t({ s: { "@like": "a.b%_" } }), str("s", { $regularExpression: { pattern: "\\Aa\\.b.*.\\z", options: "s" } })));
 
 test("like escapes every PCRE metacharacter", () => {
-  assert.deepEqual(t({ s: { "@like": "\\\\^$.|?*+()[]{}" } }), {
-    s: { $regex: { $regularExpression: { pattern: "\\A\\\\\\^\\$\\.\\|\\?\\*\\+\\(\\)\\[\\]\\{\\}\\z", options: "s" } } },
-  });
-  assert.deepEqual(t({ s: { "@like": "" } }), { s: { $regex: { $regularExpression: { pattern: "\\A\\z", options: "s" } } } });
-  assert.deepEqual(t({ s: { "@like": "ação" } }), { s: { $regex: { $regularExpression: { pattern: "\\Aação\\z", options: "s" } } } });
+  assert.deepEqual(t({ s: { "@like": "\\\\^$.|?*+()[]{}" } }), str("s", { $regularExpression: { pattern: "\\A\\\\\\^\\$\\.\\|\\?\\*\\+\\(\\)\\[\\]\\{\\}\\z", options: "s" } }));
+  assert.deepEqual(t({ s: { "@like": "" } }), str("s", { $regularExpression: { pattern: "\\A\\z", options: "s" } }));
+  assert.deepEqual(t({ s: { "@like": "ação" } }), str("s", { $regularExpression: { pattern: "\\Aação\\z", options: "s" } }));
 });
 
 test("like with a NUL character is escaped", () =>
-  assert.deepEqual(toMongoFilter(condition(["s"], "like", "a\u0000b")), {
-    s: { $regex: { $regularExpression: { pattern: "\\Aa\\x00b\\z", options: "s" } } },
-  }));
+  assert.deepEqual(toMongoFilter(condition(["s"], "like", "a\u0000b")), str("s", { $regularExpression: { pattern: "\\Aa\\x00b\\z", options: "s" } })));
 
 test("all uses $elemMatch per value", () =>
   assert.deepEqual(t({ t: { "@all": ["x", "y"] } }), { t: { $all: [{ $elemMatch: { $eq: "x" } }, { $elemMatch: { $eq: "y" } }] } }));
 
 test("size", () => assert.deepEqual(t({ t: { "@size": 3 } }), { t: { $size: int(3) } }));
 
-test("not becomes $nor", () => assert.deepEqual(t({ "@not": { a: 1 } }), { $nor: [{ a: { $eq: int(1) } }] }));
+test("not becomes $nor", () => assert.deepEqual(t({ "@not": { a: 1 } }), { $nor: [num("a", "$eq", int(1))] }));
 
 test("and/or/nor are explicit", () => {
-  assert.deepEqual(t({ "@and": [{ a: 1 }, { b: 2 }] }), { $and: [{ a: { $eq: int(1) } }, { b: { $eq: int(2) } }] });
-  assert.deepEqual(t({ "@or": [{ a: 1 }, { b: 2 }] }), { $or: [{ a: { $eq: int(1) } }, { b: { $eq: int(2) } }] });
-  assert.deepEqual(t({ "@nor": [{ a: 1 }] }), { $nor: [{ a: { $eq: int(1) } }] });
-  assert.deepEqual(t({ a: { "@gte": 1, "@lt": 5 } }), { $and: [{ a: { $gte: int(1) } }, { a: { $lt: int(5) } }] });
+  assert.deepEqual(t({ "@and": [{ a: 1 }, { b: 2 }] }), { $and: [num("a", "$eq", int(1)), num("b", "$eq", int(2))] });
+  assert.deepEqual(t({ "@or": [{ a: 1 }, { b: 2 }] }), { $or: [num("a", "$eq", int(1)), num("b", "$eq", int(2))] });
+  assert.deepEqual(t({ "@nor": [{ a: 1 }] }), { $nor: [num("a", "$eq", int(1))] });
+  assert.deepEqual(t({ a: { "@gte": 1, "@lt": 5 } }), { $and: [num("a", "$gte", int(1)), num("a", "$lt", int(5))] });
 });
 
 test("a single child is still wrapped", () => {
@@ -105,13 +103,13 @@ test("segment with a dot fails", () => {
   assertCode(() => t({ '"Total.value"': 1 }), "PATH_DOT_NOTATION", "translation");
 });
 test("like escapes: \\%, \\_ and \\\\ are literals (LIKE_ESCAPE)", () => {
-  assert.deepEqual(t({ s: { "@like": "50\\%_\\_%" } }), { s: { $regex: { $regularExpression: { pattern: "\\A50%._.*\\z", options: "s" } } } });
+  assert.deepEqual(t({ s: { "@like": "50\\%_\\_%" } }), str("s", { $regularExpression: { pattern: "\\A50%._.*\\z", options: "s" } }));
 });
 test("numeric segment and index fail", () => {
   assertCode(() => t({ "items.0": 1 }), "PATH_NUMERIC_SEGMENT", "translation");
   assertCode(() => t({ "007": 1 }), "PATH_NUMERIC_SEGMENT", "translation");
   assertCode(() => t({ "items[0]": 1 }), "PATH_INDEX", "translation");
-  assert.deepEqual(t({ "items.0a": 1 }), { "items.0a": { $eq: int(1) } });
+  assert.deepEqual(t({ "items.0a": "x" }), { "items.0a": { $eq: "x" } });
 });
 
 test("operand errors carry the path", () => {
@@ -132,8 +130,8 @@ test("operand key starting with $ or containing a dot fails", () => {
 });
 
 test("regex passes the pattern unchanged (REGEX_PROVIDER_PASSTHROUGH); geo is unsupported", () => {
-  assert.deepEqual(t({ s: { "@regex": "^a(?=b)\\d" } }), { s: { $regex: { $regularExpression: { pattern: "^a(?=b)\\d", options: "" } } } });
-  assert.deepEqual(toMongoFilter(condition(["s"], "regex", /x/gmis)), { s: { $regex: { $regularExpression: { pattern: "x", options: "ims" } } } });
+  assert.deepEqual(t({ s: { "@regex": "^a(?=b)\\d" } }), str("s", { $regularExpression: { pattern: "^a(?=b)\\d", options: "" } }));
+  assert.deepEqual(toMongoFilter(condition(["s"], "regex", /x/gmis)), str("s", { $regularExpression: { pattern: "x", options: "ims" } }));
   assertCode(() => toMongoFilter(condition(["s"], "regex", /x/u)), "REGEX_UNSUPPORTED_FAIL", "translation");
   assertCode(() => toMongoFilter(condition(["s"], "regex", /x/y)), "REGEX_UNSUPPORTED_FAIL", "translation"); // REGEX_FLAGS: y anchors
   assertCode(() => toMongoFilter(condition(["s"], "regex", "a\0")), "REGEX_UNSUPPORTED_FAIL", "translation");
@@ -152,9 +150,9 @@ test("invalid Date fails", () => {
 });
 
 test("bigint becomes $numberLong within int64", () => {
-  assert.deepEqual(t({ n: { $bigint: "9223372036854775807" } }), { n: { $eq: { $numberLong: "9223372036854775807" } } });
-  assert.deepEqual(t({ n: { $bigint: "-9223372036854775808" } }), { n: { $eq: { $numberLong: "-9223372036854775808" } } });
-  assert.deepEqual(t({ n: { "@in": [{ $bigint: "1" }, 2] } }), { n: { $in: [{ $numberLong: "1" }, int(2)] } });
+  assert.deepEqual(t({ n: { $bigint: "9223372036854775807" } }), num("n", "$eq", { $numberLong: "9223372036854775807" }));
+  assert.deepEqual(t({ n: { $bigint: "-9223372036854775808" } }), num("n", "$eq", { $numberLong: "-9223372036854775808" }));
+  assert.deepEqual(t({ n: { "@in": [{ $bigint: "1" }, 2] } }), { $or: [...numIn("n", [{ $numberLong: "1" }]).$or, ...numIn("n", [int(2)]).$or] });
 });
 
 test("bigint outside int64 fails", () => {
@@ -167,7 +165,7 @@ test("$oid unknown tag becomes lowercase $oid", () => {
 });
 
 test("$numberDecimal unknown tag is passed through", () => {
-  assert.deepEqual(t({ p: { $numberDecimal: "1.50" } }), { p: { $eq: { $numberDecimal: "1.50" } } });
+  assert.deepEqual(t({ p: { $numberDecimal: "1.50" } }), num("p", "$eq", { $numberDecimal: "1.50" }));
 });
 
 test("malformed $oid, $numberDecimal and other tags fail", () => {
@@ -187,7 +185,7 @@ test("malformed $oid, $numberDecimal and other tags fail", () => {
 });
 
 test("typed values inside arrays and objects are encoded", () => {
-  assert.deepEqual(t({ a: { b: { $bigint: "1" } } }), { a: { $eq: { b: { $numberLong: "1" } } } });
+  assert.deepEqual(plainOf(t({ a: { b: { $bigint: "1" } } })), { a: { $eq: { b: { $numberLong: "1" } } } });
   assert.deepEqual(t({ a: [{ $date: "1970-01-01T00:00:00.000Z" }] }), { a: { $eq: [{ $date: { $numberLong: "0" } }] } });
 });
 
@@ -272,17 +270,27 @@ test("a 200000-deep hand-built filter fails with SEC_LIMITS_FAIL, not RangeError
 
 test("elemMatch: document form and value form (ELEM_MATCH, D37)", () => {
   assert.deepEqual(t({ items: { "@elemMatch": { price: { "@gt": 10, "@lt": 20 } } } }), {
-    items: { $elemMatch: { $and: [{ price: { $gt: int(10) } }, { price: { $lt: int(20) } }] } },
+    items: { $elemMatch: { $and: [num("price", "$gt", int(10)), num("price", "$lt", int(20))] } },
   });
   // Value form: the element itself, or (PATH_ARRAY_VALUE) one inner element per condition.
-  const both = (field: string, ops: Record<string, unknown>) => ({
-    $or: [{ [field]: { $elemMatch: ops } }, { [field]: { $elemMatch: { $all: Object.entries(ops).map(([k, v]) => ({ $elemMatch: { [k]: v } })) } } }],
+  // D53: with the operands' BSON types, on the same value as the operators.
+  const both = (field: string, ops: Record<string, unknown>, types?: string[]) => {
+    const type = types === undefined ? {} : { $type: types };
+    return {
+      $or: [{ [field]: { $elemMatch: { ...ops, ...type } } }, { [field]: { $elemMatch: { $all: Object.entries(ops).map(([k, v]) => ({ $elemMatch: { [k]: v, ...type } })) } } }],
+    };
+  };
+  const NUMBER = ["int", "double"];
+  assert.deepEqual(t({ scores: { "@elemMatch": { "@gte": 80, "@lt": 85 } } }), both("scores", { $gte: int(80), $lt: int(85) }, NUMBER));
+  assert.deepEqual(t({ tags: { "@elemMatch": { "@like": "a%" } } }), both("tags", { $regex: { $regularExpression: { pattern: "\\Aa.*\\z", options: "s" } } }, ["string"]));
+  assert.deepEqual(t({ a: { "@elemMatch": { b: { "@elemMatch": { "@in": [1, 2] } } } } }), { a: { $elemMatch: both("b", { $in: [int(1), int(2)] }, NUMBER) } });
+  assert.deepEqual(t({ a: { "@elemMatch": { "@eq": ["x"] } } }), both("a", { $eq: ["x"] }));
+  assert.deepEqual(t({ tags: { "@elemMatch": { "@in": ["x", "y"] } } }), both("tags", { $in: ["x", "y"] }));
+  // Conditions of two numeric families on the element itself never hold together: only the inner branch.
+  assert.deepEqual(t({ a: { "@elemMatch": { "@gt": 1, "@lt": { $bigint: "5" } } } }), {
+    a: { $elemMatch: { $all: [{ $elemMatch: { $gt: int(1), $type: NUMBER } }, { $elemMatch: { $lt: { $numberLong: "5" }, $type: ["long"] } }] } },
   });
-  assert.deepEqual(t({ scores: { "@elemMatch": { "@gte": 80, "@lt": 85 } } }), both("scores", { $gte: int(80), $lt: int(85) }));
-  assert.deepEqual(t({ tags: { "@elemMatch": { "@like": "a%" } } }), both("tags", { $regex: { $regularExpression: { pattern: "\\Aa.*\\z", options: "s" } } }));
-  assert.deepEqual(t({ a: { "@elemMatch": { b: { "@elemMatch": { "@in": [1, 2] } } } } }), { a: { $elemMatch: both("b", { $in: [int(1), int(2)] }) } });
-  assert.deepEqual(t({ a: { "@elemMatch": { "@eq": [1] } } }), both("a", { $eq: [int(1)] }));
-  assertCode(() => t({ a: { "@elemMatch": { "@eq": [1], "@gt": 0 } } }), "ELEM_MATCH", "translation");
+  assertCode(() => t({ a: { "@elemMatch": { "@eq": ["x"], "@gt": 0 } } }), "ELEM_MATCH", "translation");
 });
 
 test("elemMatch forms without an exact MongoDB translation fail", () => {
@@ -293,4 +301,21 @@ test("elemMatch forms without an exact MongoDB translation fail", () => {
   assertCode(() => toMongoFilter(condition(["a"], "elemMatch", and([elementCondition([], "gt", 1), elementCondition([], "gt", 2)]))), "ELEM_MATCH", "translation");
   // Mixed forms.
   assertCode(() => toMongoFilter(condition(["a"], "elemMatch", and([elementCondition([], "gt", 1), elementCondition(["b"], "gt", 2)]))), "ELEM_MATCH", "translation");
+});
+
+test("forms that cannot be made exact in one query fail at translation, never by reading data (D53)", () => {
+  // $expr cannot appear inside $elemMatch, and no query operator reaches a position or a member of the compared value.
+  assertCode(() => t({ a: { "@elemMatch": { "@eq": [1] } } }), "PROVIDER_EXACT_OR_FAIL", "translation");
+  assertCode(() => t({ a: { "@elemMatch": { "@in": [[1], "x"] } } }), "PROVIDER_EXACT_OR_FAIL", "translation");
+  assertCode(() => t({ a: { "@elemMatch": { b: [1, 2] } } }), "PROVIDER_EXACT_OR_FAIL", "translation");
+  assertCode(() => t({ a: { "@elemMatch": { b: { "@ne": { k: 1 } }, c: 1 } } }), "PROVIDER_EXACT_OR_FAIL", "translation");
+  assertCode(() => t({ a: { "@elemMatch": { b: { "@all": [[1]] } } } }), "PROVIDER_EXACT_OR_FAIL", "translation");
+  assertCode(() => toMongoFilter(condition(["a"], "elemMatch", condition(["r"], "eq", new Rel({ collection: "users", id: 5 })))), "PROVIDER_EXACT_OR_FAIL", "translation");
+  // The exact form of a typed comparison doubles per path segment: at most six.
+  assertCode(() => t({ "a.b.c.d.e.f.g": 1 }), "PROVIDER_EXACT_OR_FAIL", "translation");
+  assertCode(() => t({ "a.b.c.d.e.f.g": { "@like": "x" } }), "PROVIDER_EXACT_OR_FAIL", "translation");
+  assert.equal(JSON.stringify(t({ "a.b.c.d.e.f": 1 })).split("$elemMatch").length - 1, 2 ** 6 - 1); // one per segment and branch
+  // The same operands outside elemMatch, or without numbers, have exact forms.
+  assert.doesNotThrow(() => t({ a: [1], b: { k: 1 }, "c.d": { "@ne": [1] }, e: { "@in": [[1], "x"] }, f: { "@all": [[1]] } }));
+  assert.doesNotThrow(() => t({ a: { "@elemMatch": { b: ["x"], c: { k: "y" } } }, "a.b.c.d.e.f.g": "x" }));
 });

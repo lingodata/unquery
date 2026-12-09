@@ -56,8 +56,8 @@ function noCoercion(message: string): UnQueryError {
   return new UnQueryError("NO_COERCION", "translation", message);
 }
 
-// S14: numbers are emitted as native BSON numbers; MongoDB compares int32, int64, double and
-// Decimal128 as one family, so the translator assumes a field keeps a single numeric ECSON type.
+// S14: numbers are emitted as native BSON numbers (int or double); MongoDB compares int32, int64, double and
+// Decimal128 as one family, so the translator restricts each comparison to the operand's BSON types (D53).
 function encodeNumber(value: number): Ejson {
   if (Number.isInteger(value) && value >= INT32_MIN && value <= INT32_MAX && !Object.is(value, -0)) {
     return { $numberInt: String(value) };

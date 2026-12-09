@@ -73,8 +73,11 @@ const filters: Record<string, JsonValue>[] = [
   { m: { "@elemMatch": { "@gte": 1, "@lt": 2 } } },
   { m: { "@elemMatch": { "@gt": 4 } } },
   { m: { "@elemMatch": { "@in": [5, 7] } } },
-  { m: { "@elemMatch": { "@eq": [1] } } },
-  { m: { "@elemMatch": { "@eq": [1, 2] } } },
+  // An array operand holding numbers inside elemMatch has no exact form (D53); with strings it has.
+  { m: { "@elemMatch": { "@eq": ["abd"] } } },
+  { m: { "@elemMatch": { "@eq": ["abc"] } } },
+  { m: [[1, 2]] },
+  { m: { "@ne": [1, 2] } },
   { m: { "@elemMatch": { "@like": "ab%" } } },
   { items: { "@elemMatch": { price: { "@gt": 10, "@lt": 20 } } } },
   { items: { "@elemMatch": { price: 15, qty: { "@exists": true } } } },

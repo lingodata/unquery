@@ -41,3 +41,7 @@
 ## 2026-12-08
 
 - [MongoDB translator back](docs/changelog/2026-12-08-mongodb.md) (D50 to D52): `@unquery/mongodb` 0.2.0 restored from `translators-0.1.2` on `@unquery/core` 0.2.0 and ECSON 0.2.0, for the MongoDB provider of the CRUD API. The translator takes the parser's codec (`{ ecson }`, S34): BSON values of `@ecson/bson` become their canonical Extended JSON v2 forms, a `$rel` collection object with one `id` becomes a DBRef, and a `nativeValue` hook gives the provider's form for other types; `encodeValue` writes documents to store with the same mapping. The six provider rules have vectors again (182 MongoDB vectors). Integration checked on MongoDB 8.3; CI job with `mongo:8`, filtered by path. `scripts/release.ts` refuses the unpublished 0.1.0 to 0.1.2 of the translators. Not published (first publication of a new npm package needs a token).
+
+## 2026-12-09
+
+- [Exact types in the MongoDB translator](docs/changelog/2026-12-09-mongodb-exact-types.md) (D53, S14 resolved): `@unquery/mongodb` 0.3.0 restricts every numeric, `like` and `regex` comparison to the operand's BSON types for the same value it compares (`$elemMatch` per array, `$not: { $type: "array" }` otherwise; `$expr` for array and object operands holding numbers), so one query is exact whatever the stored types; forms without an exact query fail at translation (`PROVIDER_EXACT_OR_FAIL`). Checked on MongoDB 8, standalone and replica set.
