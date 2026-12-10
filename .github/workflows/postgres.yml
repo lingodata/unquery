@@ -1,0 +1,88 @@
+# Integration of the PostgreSQL translator (@unquery/postgres) against a real PostgreSQL 18.
+#
+# Runs only when packages/postgres, packages/core or spec/ change, or the job's own inputs (the conformance
+# vectors and runner, the root manifest and lockfile, this workflow); the trigger is path-filtered, so unrelated
+# changes do not start a PostgreSQL container.
+#
+# The postgres:18 image's default collation is en_US.utf8, so the exact-types test also checks that every string
+# comparison is in code point order (COLLATE "C"), which PGlite's default "C" collation cannot show (D58). The
+# integration tests fail instead of skipping (UNQUERY_POSTGRES_REQUIRED=1) when the server or the driver is
+# missing.
+name: postgres
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'packages/postgres/**'
+      - 'packages/core/**'
+      - 'spec/**'
+      - 'conformance/**'
+      - 'package.json'
+      - 'bun.lock'
+      - '.github/workflows/postgres.yml'
+  pull_request:
+    paths:
+      - 'packages/postgres/**'
+      - 'packages/core/**'
+      - 'spec/**'
+      - 'conformance/**'
+      - 'package.json'
+      - 'bun.lock'
+      - '.github/workflows/postgres.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: postgres-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: unquery
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.2.19
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      - name: Unit tests, PGlite and vectors
+        run: node --conditions=@unquery/source --test "packages/postgres/test/**/*.test.ts" "conformance/runner/**/*.test.ts"
+
+      - name: Integration (Node)
+        env:
+          UNQUERY_POSTGRES_URL: postgresql://postgres:unquery@localhost:5432/postgres
+          UNQUERY_POSTGRES_REQUIRED: '1'
+        run: node --conditions=@unquery/source --test packages/postgres/test/integration.test.ts packages/postgres/test/exact-types.test.ts
+
+      - name: Integration (Bun)
+        env:
+          UNQUERY_POSTGRES_URL: postgresql://postgres:unquery@localhost:5432/postgres
+          UNQUERY_POSTGRES_REQUIRED: '1'
+        run: |
+          bun test --conditions=@unquery/source ./packages/postgres/test/integration.test.ts
+          bun test --conditions=@unquery/source ./packages/postgres/test/exact-types.test.ts
