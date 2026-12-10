@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { operations } from "./operations.ts";
 import { conformanceDir, loadVectorFiles, repoRoot, rulesOf, skipReason } from "./vectors.ts";
 
-// One column per directory under conformance/vectors/: `core` and the providers in this repository (`mongodb`, D50).
+// One column per directory under conformance/vectors/: `core` and the providers in this repository (`mongodb`, D50; `postgres`, D54).
 const TARGETS = readdirSync(join(conformanceDir, "vectors"), { withFileTypes: true })
   .filter((e) => e.isDirectory())
   .map((e) => e.name)
@@ -33,7 +33,7 @@ function readRules(): Rule[] {
 interface Exceptions {
   notTestable: Record<string, string>;
   unsupported: Record<string, string>;
-  /** Rules only a data source provider can meet (D48); covered by the vectors of the providers in this repository (D50). */
+  /** Rules only a data source provider can meet (D48); covered by the vectors of the providers in this repository (D50, D54). */
   provider: Record<string, string>;
 }
 

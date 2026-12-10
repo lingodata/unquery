@@ -3,7 +3,7 @@
     "CONFORMANCE_DECLARE": "the declaration is an exported constant, checked by a unit test (packages/core/test/api.test.ts), not observable through the vector operations",
     "MEDIA_TYPES": "protocol labeling: media types are used by protocols that carry filters, not by the parsers or the evaluator",
     "MODEL_TRANSLATE": "structural: every API goes through the filter model; the evaluator accepts only the model, so there is no behavior a vector could observe separately",
-    "SQL_NO_PASSTHROUGH": "structural: the library forwards no text to a data source; the MongoDB translator builds a filter document from the model (D50)",
+    "SQL_NO_PASSTHROUGH": "structural: the library forwards no text to a data source; the translators build a MongoDB filter document or a parameterized PostgreSQL fragment from the model (D50, D54)",
     "SPEC_SEMVER": "a requirement on how the specification itself is versioned, not on implementations"
   },
   "unsupported": {
@@ -13,11 +13,11 @@
     "GEO_DISTANCE": "Geospatial set not supported (D15)"
   },
   "provider": {
-    "PROVIDER_EXACT_OR_FAIL": "a requirement on providers; met by the MongoDB translator (conformance/vectors/mongodb, D50)",
-    "TYPE_UNSUPPORTED_FAIL": "the core compares every type of section 1.3.1 (unknown tags by structure, D30), so only a provider without a form for a type can fail; met by the MongoDB translator (conformance/vectors/mongodb, D50)",
-    "REGEX_PROVIDER_PASSTHROUGH": "a requirement on providers (the evaluator uses ECMAScript, REGEX_DIALECT); met by the MongoDB translator (conformance/vectors/mongodb, D50)",
-    "REGEX_UNSUPPORTED_FAIL": "a requirement on providers (the evaluator supports every flag, REGEX_FLAGS); met by the MongoDB translator (conformance/vectors/mongodb, D50)",
-    "SEC_BOUND_PARAMETERS": "a requirement on providers that build queries; met by the MongoDB translator (conformance/vectors/mongodb, D50)",
-    "SEC_QUOTE_FIELDS": "a requirement on providers that build queries; met by the MongoDB translator (conformance/vectors/mongodb, D50)"
+    "PROVIDER_EXACT_OR_FAIL": "a requirement on providers; met by the MongoDB and PostgreSQL translators (conformance/vectors/mongodb, D50; conformance/vectors/postgres, D54)",
+    "TYPE_UNSUPPORTED_FAIL": "the core compares every type of section 1.3.1 (unknown tags by structure, D30), so only a provider without a form for a type can fail; met by the MongoDB and PostgreSQL translators (conformance/vectors/mongodb, D50; conformance/vectors/postgres, D54)",
+    "REGEX_PROVIDER_PASSTHROUGH": "a requirement on providers (the evaluator uses ECMAScript, REGEX_DIALECT); met by the MongoDB and PostgreSQL translators (conformance/vectors/mongodb, D50; conformance/vectors/postgres, D54)",
+    "REGEX_UNSUPPORTED_FAIL": "a requirement on providers (the evaluator supports every flag, REGEX_FLAGS); met by the MongoDB and PostgreSQL translators (conformance/vectors/mongodb, D50; conformance/vectors/postgres, D54)",
+    "SEC_BOUND_PARAMETERS": "a requirement on providers that build queries; met by the MongoDB and PostgreSQL translators (conformance/vectors/mongodb, D50; conformance/vectors/postgres, D54)",
+    "SEC_QUOTE_FIELDS": "a requirement on providers that build queries; met by the MongoDB and PostgreSQL translators (conformance/vectors/mongodb, D50; conformance/vectors/postgres, D54)"
   }
 }

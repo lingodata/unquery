@@ -45,3 +45,7 @@
 ## 2026-12-09
 
 - [Exact types in the MongoDB translator](docs/changelog/2026-12-09-mongodb-exact-types.md) (D53, S14 resolved): `@unquery/mongodb` 0.3.0 restricts every numeric, `like` and `regex` comparison to the operand's BSON types for the same value it compares (`$elemMatch` per array, `$not: { $type: "array" }` otherwise; `$expr` for array and object operands holding numbers), so one query is exact whatever the stored types; forms without an exact query fail at translation (`PROVIDER_EXACT_OR_FAIL`). Checked on MongoDB 8, standalone and replica set.
+
+## 2026-12-10
+
+- [PostgreSQL translator back](docs/changelog/2026-12-10-postgres.md) (D54 to D58, S39 open): `@unquery/postgres` 0.2.0 restored from `translators-0.1.2` on `@unquery/core` 0.2.0 and ECSON 0.2.0, for the PostgreSQL provider of the CRUD API. Fields map to typed columns only (the `jsonb` document column is gone): `nullAs: "missing"` reads SQL `NULL` as a missing field, `column` may name a composite type member (`("_meta")."version"`), `bytes` and `uuid` columns, `unmapped`, and the `ecson`, `nativeValue` and `escapeName` options. Exact by construction: each column holds one model type, so an operand of another type matches nothing; numbers bind as `float8`, strings compare `COLLATE "C"`, values a column cannot hold fold at translation time; `json` columns rely on the caller's storage contract. Exact-types test over every column kind on PGlite (PostgreSQL 18) and `postgres:18`; CI job `postgres.yml`, path-filtered. Not published.

@@ -317,3 +317,11 @@ Format: file, rule, problem, adopted interpretation, proposal.
 - **Interpretation:** `GEO_GEOJSON_EMPTY` applies when `coordinates` is `[]` or when the `GeometryCollection` has no geometries (or has an empty geometry); `[[]]` is invalid GeoJSON (the ring needs 4 positions) and fails with `GEO_GEOJSON`.
 - **Proposal:** say whether empty parts (ring, line) also count as an empty geometry.
 - **Status:** resolved by the spec on 2026-11-30 (`37a7626`, `GEO_GEOJSON_EMPTY`: only empty `coordinates`; a line with fewer than 2 positions and a ring with fewer than 4 are `GEO_GEOJSON`). Already implemented (D43); no change.
+
+## S39 `exists false` on SQL columns depends on the storage convention
+
+- **File and rule:** `01-query-model.md`, note "For providers" under `NO_COERCION`; `NULL_EXISTS`, `NULL_EQ`, `NULL_NE`.
+- **Problem:** the note's table says that, in SQL, `exists false` is "not expressible for columns that always exist: matches nothing". That holds only when SQL `NULL` stands for the value `null`. A provider may store a missing field as SQL `NULL` instead (the CRUD PostgreSQL provider does, CRUD D231): then the column does not "always exist", `exists false` is `f IS NULL`, `exists true` is `f IS NOT NULL`, and `eq null` is `f IS NULL` because `null` itself cannot be stored in that column. The note reads as if every SQL provider had to give "matches nothing".
+- **Interpretation:** the note is an example, not a rule; the rules (`NULL_EXISTS`, `NULL_EQ`) decide from what the stored value is. `@unquery/postgres` follows the provider's convention per column (`nullAs`, D55): `"null"` gives the note's answers (`exists false` is `FALSE`), `"missing"` gives `IS NULL`. Both match the evaluator on the documents the rows represent.
+- **Proposal:** make the SQL cells conditional on the storage convention: "when `NULL` stands for `null`, the column always exists, so `exists false` matches nothing; when `NULL` stands for a missing field, `exists false` is `f IS NULL` and `eq null` is `f IS NULL`".
+- **Status:** open (2026-12-10). Implemented as the interpretation (D55).
