@@ -201,11 +201,17 @@ function translateCondition(c: Condition, ctx: Context): string {
     if (resolved.index !== undefined) {
       // PATH_INDEX: PostgreSQL arrays start at 1 and a position past the end gives NULL; the cardinality tells
       // a stored NULL element (null) from a missing one, and is NULL for a NULL column (missing either way).
+      mapping = { ...mapping, array: false, nullAs: "null" };
+      if (c.op !== "exists" && !(c.op === "eq" && c.operand === undefined)) {
+        // A condition that never reads the element (an operand of another type) binds no position: every
+        // placeholder must appear in the text.
+        const probe = columnPredicate(c.op, c.operand, mapping, ELEMENT_PROBE, { ...columnCtx, params: new ParamList(1) });
+        if (!probe.includes(ELEMENT_PROBE)) return probe;
+      }
       const position = ctx.params.add(resolved.index + 1, "int");
       const present = `COALESCE(cardinality(${ref}) >= ${position}, false)`;
       if (c.op === "exists") return c.operand === true ? present : `NOT ${present}`;
       if (c.op === "eq" && c.operand === undefined) return `NOT ${present}`; // NULL_UNDEFINED_OPERAND: missing
-      mapping = { ...mapping, array: false, nullAs: "null" };
       ref = `(${ref})[${position}]`;
     }
     // An element of an array column is a value (a NULL element is null, never missing).
@@ -216,6 +222,9 @@ function translateCondition(c: Condition, ctx: Context): string {
   const elementFilter = c.op === "elemMatch" ? inner({ kind: "json", ref: `${alias}.v` }) : undefined;
   return jsonPredicate(c, resolved.base, resolved.rest, { params: ctx.params, encoding: ctx.encoding }, resolved.unwrapFirst, elementFilter, alias);
 }
+
+// Stands for an array element while probing whether a condition reads it (never valid SQL, never emitted).
+const ELEMENT_PROBE = "\u0000element\u0000";
 
 const eq = (path: Path, operand: unknown): Condition => ({ type: "condition", path, op: "eq", operand });
 

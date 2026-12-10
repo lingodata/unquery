@@ -329,6 +329,9 @@ test("PATH_INDEX on array columns; a field below a scalar is missing", () => {
   assert.equal(q({ "a.b": null }, o).text, "TRUE");
   assert.equal(q({ "a.b": { "@exists": true } }, num).text, "FALSE");
   assert.equal(q({ "a[0]": "x" }, str).text, "FALSE");
+  // Every placeholder appears in the text: a condition that never reads the element binds no position.
+  assert.deepEqual(q({ "a[1]": { "@ne": 5 } }, o), { text: "NOT (FALSE)", params: [] });
+  assert.deepEqual(c("a", "all", ["x", 5], o), { text: "FALSE", params: [] });
 });
 
 test("elemMatch on array columns", () => {

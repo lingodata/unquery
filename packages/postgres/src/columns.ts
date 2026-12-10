@@ -348,12 +348,9 @@ export function columnPredicate(
       if (!array) return "FALSE"; // ARRAY_SET_ARRAYS_ONLY: only arrays match
       const values = operand as unknown[];
       if (values.length === 0) return `${ref} IS NOT NULL`; // every array holds every value of an empty list
-      const parts: string[] = [];
-      for (const value of values) {
-        const test = value === null ? { text: "u.v IS NULL" } : valueTest("u.v", "eq", value, type, ctx);
-        if (test === undefined) return "FALSE"; // a value no element can equal
-        parts.push(existsElement(ref, test.text));
-      }
+      // A value no element can equal: checked first, so no placeholder is bound for nothing.
+      if (!values.every((value) => value === null || classify(value, type, ctx.view, ctx.path).kind === "value")) return "FALSE";
+      const parts = values.map((value) => existsElement(ref, value === null ? "u.v IS NULL" : (valueTest("u.v", "eq", value, type, ctx) as Test).text));
       return parts.length === 1 ? (parts[0] as string) : `(${parts.join(" AND ")})`;
     }
     case "size":
