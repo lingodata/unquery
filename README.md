@@ -2,9 +2,9 @@
 
 Specification and reference implementation of **UnQuery**, part of the **LingoData** family of open specifications for data interoperability.
 
-UnQuery is a filter language that can be written in three forms (JSON, a small SQL syntax and a URL query string) and that, once read, always becomes the same filter model. This model can be evaluated in memory against documents or translated into a MongoDB filter. Analogy: the three syntaxes are three languages spoken in a meeting and the model is the single set of minutes; whoever acts on the filter reads the minutes, never the original speech.
+UnQuery is a filter language that can be written in three forms (JSON, a small SQL syntax and a URL query string) and that, once read, always becomes the same filter model. This model can be evaluated in memory against documents or translated into a MongoDB filter or a PostgreSQL `WHERE` fragment. Analogy: the three syntaxes are three languages spoken in a meeting and the model is the single set of minutes; whoever acts on the filter reads the minutes, never the original speech.
 
-The MongoDB translator (`@unquery/mongodb`) lives here, for the MongoDB provider of the CRUD API (D50). Translators for the other data sources (a PostgreSQL `WHERE`, a Notion query) will come with their CRUD API providers; their last state in this repository is the git tag [`translators-0.1.2`](https://github.com/lingodata/unquery/tree/translators-0.1.2) (D48).
+The MongoDB translator (`@unquery/mongodb`, D50) and the PostgreSQL translator (`@unquery/postgres`, D54) live here, for the MongoDB and PostgreSQL providers of the CRUD API. The Notion translator will come with its CRUD API provider; its last state in this repository is the git tag [`translators-0.1.2`](https://github.com/lingodata/unquery/tree/translators-0.1.2) (D48).
 
 ## Repository structure
 
@@ -20,6 +20,7 @@ The packages are published on npm (ESM, Node >= 24): `npm install @unquery/core`
 
 - `@unquery/core` ([README](packages/core/README.md)): the filter model, the parsers for the three syntaxes (`parseJsonFilter`, `parseSqlFilter`, `parseQueryString`), the in-memory evaluator (`evaluate`), the security limits, the errors (`UnQueryError`) and the conformance declaration.
 - `@unquery/mongodb` ([README](packages/mongodb/README.md)): the model to a MongoDB filter document in canonical Extended JSON v2 (`toMongoFilter`), and values to store with the same type mapping (`encodeValue`): BSON values of `@ecson/bson` in their native forms, a `$rel` collection object as a DBRef, and a `nativeValue` hook for the provider's forms of other types (D51).
+- `@unquery/postgres` ([README](packages/postgres/README.md)): the model to a parameterized PostgreSQL `WHERE` fragment `{ text, params }` (`toPostgresWhere`) over fields mapped to typed columns, composite type members and `jsonb` subtrees, exact by construction: each column holds one model type, so an operand of another type matches nothing (D55, D56).
 
 ## Declared conformance
 
@@ -29,8 +30,9 @@ Operator sets of the spec (section 6, `06-conformance.md`):
 - `@regex` is interpreted as ECMAScript (`REGEX_DIALECT`). The flags `d` and `g` are ignored; `y` anchors the match to the start of the string (`REGEX_FLAGS`).
 - `undefined` inside an array, object, `$set` or `$map` of an operand makes the filter fail (`NULL_UNDEFINED_IN_OPERAND`), except as an element of the `in`/`nin` list; an `undefined` element of a document array counts as `null` (`NULL_UNDEFINED_ELEMENT`).
 - `@unquery/mongodb`: **Core + Array + Regex**, with `@regex` in MongoDB's dialect (PCRE2, `REGEX_PROVIDER_PASSTHROUGH`). What MongoDB cannot express exactly fails with the code of the rule (`PROVIDER_EXACT_OR_FAIL`); the assumptions it relies on (one numeric type per field, S14; the driver does not store `undefined`) are in its README.
+- `@unquery/postgres`: **Core + Array + Regex**, with `@regex` in PostgreSQL's dialect (POSIX ARE; flag `i` only). Each mapped column holds one model type; inside `jsonb` columns it relies on the caller's storage contract (plain JSON, no `-0`, `NaN` or infinities, escaped `$` names), in its README.
 
-The declaration is exported as `conformance` (`level`, `sets`; D23). An unsupported operator fails with `OPS_UNSUPPORTED_FAIL`; nothing is silently approximated. The rules that only a data source provider can meet (such as `REGEX_PROVIDER_PASSTHROUGH` and `SEC_BOUND_PARAMETERS`) are covered by the MongoDB vectors and appear in the report as "covered (provider rule)". The report per rule is in [`conformance/COVERAGE.md`](conformance/COVERAGE.md).
+The declaration is exported as `conformance` (`level`, `sets`; D23). An unsupported operator fails with `OPS_UNSUPPORTED_FAIL`; nothing is silently approximated. The rules that only a data source provider can meet (such as `REGEX_PROVIDER_PASSTHROUGH` and `SEC_BOUND_PARAMETERS`) are covered by the MongoDB and PostgreSQL vectors and appear in the report as "covered (provider rule)". The report per rule is in [`conformance/COVERAGE.md`](conformance/COVERAGE.md).
 
 ## Quick start
 
@@ -63,6 +65,7 @@ At the repository root (Node 24 or higher; Bun 1.2.19 for `test:bun`):
 - `bun run build`: compiles each package to `dist/` (`tsc -b`).
 - `bun run conformance`: runs only the conformance vectors.
 - MongoDB integration: `UNQUERY_MONGODB_URL=mongodb://localhost:27017 node --conditions=@unquery/source --test packages/mongodb/test/integration.test.ts` against a running MongoDB (for example `docker run --rm -p 27017:27017 mongo:8`); without the variable the test is skipped. In CI, `.github/workflows/mongodb.yml` runs it against `mongo:8` when `packages/mongodb`, `packages/core` or `spec` change (D52).
+- PostgreSQL integration: `UNQUERY_POSTGRES_URL=postgresql://postgres:unquery@localhost:25433/postgres node --conditions=@unquery/source --test packages/postgres/test/integration.test.ts packages/postgres/test/exact-types.test.ts` against a running server (for example `docker run --rm -p 25433:5432 -e POSTGRES_PASSWORD=unquery postgres:18`); the PGlite tests (PostgreSQL 18 in WebAssembly) run in every test run. In CI, `.github/workflows/postgres.yml` runs them against `postgres:18` when `packages/postgres`, `packages/core`, `spec` or `conformance` change (D58).
 - `bun run coverage`: reads the rules from `spec/sections/*.md`, counts vectors per rule and rewrites `conformance/COVERAGE.md`. No rule may appear as `missing`; the exceptions are justified in `conformance/runner/not-testable.json`.
 
 ## How `@ecson/core` is consumed
