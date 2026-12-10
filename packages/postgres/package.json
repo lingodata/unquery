@@ -1,0 +1,51 @@
+{
+  "name": "@unquery/postgres",
+  "version": "0.2.0",
+  "description": "UnQuery translator to parameterized PostgreSQL WHERE fragments over typed columns, exact by construction",
+  "keywords": [
+    "unquery",
+    "postgres",
+    "postgresql",
+    "sql",
+    "jsonb",
+    "filter",
+    "lingodata"
+  ],
+  "homepage": "https://lingodata.3gr.am/unquery/",
+  "bugs": {
+    "url": "https://github.com/lingodata/unquery/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lingodata/unquery.git",
+    "directory": "packages/postgres"
+  },
+  "license": "Apache-2.0",
+  "author": "Gustavo Gondim",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "@unquery/source": "./src/index.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@ecson/core": "^0.2.0",
+    "@unquery/core": "workspace:^"
+  }
+}
