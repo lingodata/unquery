@@ -15,9 +15,17 @@ export function quoteIdentifier(name: string): string {
   return `"${name.replaceAll('"', '""')}"`;
 }
 
-/** `"column"`, or `"alias"."column"` when a table alias is given (D26). */
-export function qualifiedColumn(alias: string | undefined, column: string): string {
-  return alias === undefined ? quoteIdentifier(column) : `${quoteIdentifier(alias)}.${quoteIdentifier(column)}`;
+/**
+ * The SQL expression of a mapped column (D26, D55): `"column"`, or `"alias"."column"` with a table alias.
+ * A list of names is a composite field expression: the column, then one member of a composite type per
+ * further name, `("_meta")."version"` (the parentheses make PostgreSQL read the first name as a column).
+ */
+export function columnExpression(alias: string | undefined, column: string | readonly string[]): string {
+  const names = typeof column === "string" ? [column] : column;
+  if (!Array.isArray(names) || names.length === 0) throw identifierError("a column is a name or a non-empty list of names");
+  const [first, ...members] = names as string[];
+  const base = alias === undefined ? quoteIdentifier(first as string) : `${quoteIdentifier(alias)}.${quoteIdentifier(first as string)}`;
+  return members.reduce((expression, member) => `(${expression}).${quoteIdentifier(member)}`, base);
 }
 
 /** Ordered bound parameters; placeholders `$n` start at `firstParam` (SEC_BOUND_PARAMETERS, D26). */

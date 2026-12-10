@@ -2,6 +2,7 @@ import { supportedOperators } from "./translate.ts";
 
 export { toPostgresWhere, supportedOperators } from "./translate.ts";
 export type { ColumnType, FieldMapping, PostgresOptions, PostgresQuery } from "./translate.ts";
+export type { NativeContext, NativeValue } from "./operands.ts";
 export { quoteIdentifier } from "./sql-builder.ts";
 
 /** D23: conformance declaration of this translator. */

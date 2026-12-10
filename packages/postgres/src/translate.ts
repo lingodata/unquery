@@ -1,21 +1,38 @@
 import { assertBuiltinDepth, assertSupported, checkCondition, CORE_OPERATORS, evaluate, forEachCondition, parsePath, UnQueryError } from "@unquery/core";
 import type { Condition, Filter, Operator, Path } from "@unquery/core";
+import { createCodec, type Codec } from "@ecson/core";
 import { COLUMN_TYPES, columnPredicate } from "./columns.ts";
 import type { FieldMapping } from "./columns.ts";
-import { asElement, jsonbPredicate } from "./jsonb.ts";
-import { ParamList, qualifiedColumn, quoteIdentifier } from "./sql-builder.ts";
+import { jsonPredicate } from "./json.ts";
+import { codecView, escapeDollar, type JsonEncoding, type NativeValue } from "./operands.ts";
+import { columnExpression, ParamList, quoteIdentifier } from "./sql-builder.ts";
 
 export type { ColumnType, FieldMapping } from "./columns.ts";
 
 export interface PostgresOptions {
-  /** Column holding the document as `jsonb` (default "doc"); `null` requires a mapping for every field. */
-  documentColumn?: string | null;
+  /** Fields stored in their own columns; keys are field paths in dot notation (D55). */
+  fields?: Readonly<Record<string, FieldMapping>>;
+  /**
+   * A path no mapping covers (D55): `"fail"` (default) fails with PROVIDER_EXACT_OR_FAIL; `"missing"` reads the
+   * field as missing in every row, so the condition becomes TRUE or FALSE at translation time.
+   */
+  unmapped?: "missing" | "fail";
   /** Table alias qualifying every column. */
   tableAlias?: string;
   /** Number of the first placeholder (default 1). */
   firstParam?: number;
-  /** Fields stored in their own columns; keys are field paths in dot notation. */
-  fields?: Readonly<Record<string, FieldMapping>>;
+  /**
+   * Codec the filter's operands were decoded with, usually the one given to the parser and to the evaluator
+   * (`ParseOptions.ecson`, `MatchOptions.ecson`, D47). Without it, the default `@ecson/core` codec (D49).
+   */
+  ecson?: Codec;
+  /** Stored form of typed values inside `json` columns (D55); see {@link NativeValue}. */
+  nativeValue?: NativeValue;
+  /**
+   * Stored name of a member inside `json` columns (D55), applied to path segments and to the member names of
+   * operands. Default: ECSON's escape, one more `$` before a name that starts with `$`.
+   */
+  escapeName?: (name: string) => string;
 }
 
 export interface PostgresQuery {
@@ -30,15 +47,21 @@ export const supportedOperators: ReadonlySet<Operator> = new Set<Operator>([...C
 
 const NAME = "the PostgreSQL translator";
 
-// Inside an elemMatch operand (D37), paths are relative to an array element: a jsonb value, or an
-// element of an array column (only the empty path reaches it; fields of a scalar are missing).
-type Element = { readonly kind: "jsonb"; readonly ref: string } | { readonly kind: "column"; readonly ref: string; readonly mapping: FieldMapping };
+// The default model (D49), as in the evaluator.
+const defaultCodec: Codec = createCodec();
+
+// Inside an elemMatch operand (D37), paths are relative to an array element: a jsonb value, or an element of an
+// array column (only the empty path reaches it; fields of a scalar are missing).
+type Element = { readonly kind: "json"; readonly ref: string } | { readonly kind: "column"; readonly ref: string; readonly mapping: FieldMapping };
 
 interface Context {
   readonly alias: string | undefined;
-  readonly documentColumn: string | null;
   readonly fields: ReadonlyMap<string, FieldMapping>;
+  /** Field paths that lie strictly above a mapping (`_meta` when `_meta.version` is mapped). */
+  readonly above: ReadonlySet<string>;
+  readonly unmapped: "missing" | "fail";
   readonly params: ParamList;
+  readonly encoding: JsonEncoding;
   readonly element?: Element;
   /** Nesting of elemMatch operands, for distinct element aliases (`m1`, `m2`, ...). */
   readonly depth: number;
@@ -60,12 +83,32 @@ function leadingNames(path: Path): string[] {
   return names;
 }
 
+function checkMapping(key: string, mapping: FieldMapping): void {
+  if (typeof mapping !== "object" || mapping === null || !COLUMN_TYPES.has(mapping.type)) {
+    throw new TypeError(`field "${key}": a mapping needs a column and a known type`);
+  }
+  if (mapping.array === true && mapping.type === "json") throw new TypeError(`field "${key}": array columns of type json are not supported`);
+  if (mapping.nullAs !== undefined && mapping.nullAs !== "missing" && mapping.nullAs !== "null") {
+    throw new TypeError(`field "${key}": nullAs is "missing" or "null"`);
+  }
+  if (mapping.sqlType !== undefined && !(mapping.sqlType === "uuid" && mapping.type === "string")) {
+    throw new TypeError(`field "${key}": sqlType "uuid" is the only one, for string columns`);
+  }
+  columnExpression(undefined, mapping.column); // SEC_QUOTE_FIELDS: every name can be quoted
+}
+
 function buildContext(options: PostgresOptions): Context {
-  const { documentColumn = "doc", tableAlias, firstParam = 1, fields = {} } = options;
+  if (Object.hasOwn(options, "documentColumn")) {
+    throw new TypeError("documentColumn was removed in @unquery/postgres 0.2.0 (D55): map each field, with json columns for subtrees");
+  }
+  const { tableAlias, firstParam = 1, fields = {}, unmapped = "fail", ecson, nativeValue, escapeName = escapeDollar } = options;
   if (!Number.isSafeInteger(firstParam) || firstParam < 1) throw new TypeError("firstParam must be a positive integer");
+  if (unmapped !== "missing" && unmapped !== "fail") throw new TypeError('unmapped is "missing" or "fail"');
+  if (nativeValue !== undefined && typeof nativeValue !== "function") throw new TypeError("nativeValue must be a function");
+  if (typeof escapeName !== "function") throw new TypeError("escapeName must be a function");
   if (tableAlias !== undefined) quoteIdentifier(tableAlias);
-  if (documentColumn !== null) quoteIdentifier(documentColumn);
   const map = new Map<string, FieldMapping>();
+  const above = new Set<string>();
   for (const [key, mapping] of Object.entries(fields)) {
     let parsed: Path;
     try {
@@ -76,57 +119,71 @@ function buildContext(options: PostgresOptions): Context {
     }
     if (parsed.some((element) => typeof element === "number")) throw new TypeError(`field "${key}": a mapped field is named by field names, without indexes`);
     const path = parsed as string[];
-    if (typeof mapping !== "object" || mapping === null || !COLUMN_TYPES.has(mapping.type)) {
-      throw new TypeError(`field "${key}": a mapping needs a column and a known type`);
-    }
-    if (mapping.array === true && mapping.type === "json") throw new TypeError(`field "${key}": array columns of type json are not supported`);
-    quoteIdentifier(mapping.column);
+    checkMapping(key, mapping);
     if (map.has(fieldKey(path))) throw new TypeError(`field "${key}" is mapped twice`);
     map.set(fieldKey(path), mapping);
+    for (let length = 1; length < path.length; length++) above.add(fieldKey(path.slice(0, length)));
   }
-  return { alias: tableAlias, documentColumn, fields: map, params: new ParamList(firstParam), depth: 0 };
+  return {
+    alias: tableAlias,
+    fields: map,
+    above,
+    unmapped,
+    params: new ParamList(firstParam),
+    encoding: { codec: ecson ?? defaultCodec, view: codecView(ecson), native: nativeValue, escapeName },
+    depth: 0,
+  };
 }
 
-// Longest mapped prefix of field names wins: an exact non-json column is a column predicate, and so is
-// an index on an array column (its element, PATH_INDEX); a json column is a JSONB base for the rest of
-// the path; anything else lives in the document column. Inside an elemMatch operand, the element is
-// the base (D37).
+
+// Longest mapped prefix of field names wins (D55): an exact non-json column is a column predicate, and so is an
+// index on an array column (its element, PATH_INDEX); a json column is the jsonb base of the rest of the path.
+// Inside an elemMatch operand, the element is the base (D37).
 type Resolved =
   | { kind: "column"; mapping: FieldMapping; ref: string; index?: number }
-  | { kind: "jsonb"; base: string; rest: Path; unwrapFirst: boolean }
+  | { kind: "json"; base: string; rest: Path; unwrapFirst: boolean }
   | { kind: "constant" };
+
+function exactOrFail(message: string, path: Path): UnQueryError {
+  return new UnQueryError("PROVIDER_EXACT_OR_FAIL", "translation", message, path);
+}
 
 function resolve(path: Path, ctx: Context): Resolved {
   const element = ctx.element;
   if (element !== undefined) {
-    if (element.kind === "jsonb") return { kind: "jsonb", base: asElement(element.ref), rest: path, unwrapFirst: false };
+    if (element.kind === "json") return { kind: "json", base: element.ref, rest: path, unwrapFirst: false };
     return path.length === 0 ? { kind: "column", mapping: element.mapping, ref: element.ref } : { kind: "constant" };
   }
   const names = leadingNames(path);
+  // The value at the path holds a separately mapped field: no single column gives it (D55).
+  if (ctx.above.has(fieldKey(names))) throw exactOrFail("the path lies above a mapped field, so no single column holds its value", path);
   for (let length = names.length; length > 0; length--) {
     const mapping = ctx.fields.get(fieldKey(names.slice(0, length)));
     if (mapping === undefined) continue;
-    const column = qualifiedColumn(ctx.alias, mapping.column);
-    if (mapping.type === "json") return { kind: "jsonb", base: column, rest: path.slice(length), unwrapFirst: true };
+    const column = columnExpression(ctx.alias, mapping.column);
+    if (mapping.type === "json") {
+      // D55: SQL NULL is a missing field with nullAs "missing", the value null otherwise.
+      const base = mapping.nullAs === "missing" ? column : `COALESCE(${column}, 'null'::jsonb)`;
+      return { kind: "json", base, rest: path.slice(length), unwrapFirst: true };
+    }
     if (length === path.length) return { kind: "column", mapping, ref: column };
     if (typeof path[length] === "number") {
-      // PATH_INDEX: an element of an array column; below it (or in a scalar column) values are scalars,
-      // so the rest of the path is missing.
+      // PATH_INDEX: an element of an array column; below it (or in a scalar column) values are scalars, so the
+      // rest of the path is missing.
       if (mapping.array === true && length === path.length - 1) return { kind: "column", mapping, ref: column, index: path[length] as number };
       return { kind: "constant" };
     }
+    return { kind: "constant" }; // PATH_ARRAY_NESTED: a field below a scalar (or a scalar element) is missing
   }
-  if (ctx.documentColumn === null) {
-    throw new UnQueryError("SEC_QUOTE_FIELDS", "translation", "the field has no column mapping and the document column is disabled", path);
-  }
-  return { kind: "jsonb", base: qualifiedColumn(ctx.alias, ctx.documentColumn), rest: path, unwrapFirst: true };
+  if (ctx.unmapped === "missing") return { kind: "constant" };
+  throw exactOrFail('the field has no column mapping (set unmapped: "missing" to read it as missing)', path);
 }
 
 function translateCondition(c: Condition, ctx: Context): string {
   const resolved = resolve(c.path, ctx); // also validates the path before any rewrite
   switch (c.op) {
     case "ne":
-      return `NOT (${translateCondition({ ...c, op: "eq" }, ctx)})`; // NULL_NE
+      return `NOT (${translateCondition({ ...c, op: "eq" }, ctx)})`; // NULL_NE, PATH_ARRAY_COMPLEMENTS
     case "in":
       return translateOr((c.operand as unknown[]).map((v) => eq(c.path, v)), ctx); // OPS_CORE: or of eq
     case "nin":
@@ -134,30 +191,30 @@ function translateCondition(c: Condition, ctx: Context): string {
     default:
       break;
   }
-  // D37, PATH_INDEX: a path below a scalar is missing, the same for every row (or element).
-  if (resolved.kind === "constant") return evaluate({ ...c, path: ["x"] }, {}) ? "TRUE" : "FALSE";
+  // D37, PATH_INDEX, D55: a path below a scalar, or unmapped, is missing, the same for every row (or element).
+  if (resolved.kind === "constant") return evaluate({ ...c, path: ["x"] }, {}, { ecson: ctx.encoding.codec }) ? "TRUE" : "FALSE";
   const alias = `m${ctx.depth + 1}`;
-  const inner = (element: Element) => (): string =>
-    translate(c.operand as Filter, { ...ctx, element, depth: ctx.depth + 1 });
+  const inner = (element: Element) => (): string => translate(c.operand as Filter, { ...ctx, element, depth: ctx.depth + 1 });
   if (resolved.kind === "column") {
     let { mapping, ref } = resolved;
+    const columnCtx = { params: ctx.params, view: ctx.encoding.view, path: c.path };
     if (resolved.index !== undefined) {
-      // PATH_INDEX: PostgreSQL arrays start at 1 and a position past the end gives NULL; the
-      // cardinality tells a stored NULL element (null) from a missing one.
+      // PATH_INDEX: PostgreSQL arrays start at 1 and a position past the end gives NULL; the cardinality tells
+      // a stored NULL element (null) from a missing one, and is NULL for a NULL column (missing either way).
       const position = ctx.params.add(resolved.index + 1, "int");
       const present = `COALESCE(cardinality(${ref}) >= ${position}, false)`;
       if (c.op === "exists") return c.operand === true ? present : `NOT ${present}`;
       if (c.op === "eq" && c.operand === undefined) return `NOT ${present}`; // NULL_UNDEFINED_OPERAND: missing
-      mapping = { ...mapping, array: false };
+      mapping = { ...mapping, array: false, nullAs: "null" };
       ref = `(${ref})[${position}]`;
     }
-    // NULL_UNDEFINED_OPERAND: a column (and an element of an array column) is never missing.
-    if (c.op === "eq" && c.operand === undefined) return "FALSE";
-    const elementFilter = c.op === "elemMatch" ? inner({ kind: "column", ref: `${alias}.v`, mapping: { ...mapping, array: false } }) : undefined;
-    return columnPredicate(c.op, c.operand, mapping, ref, ctx.params, elementFilter, alias);
+    // An element of an array column is a value (a NULL element is null, never missing).
+    const elementMapping: FieldMapping = { ...mapping, array: false, nullAs: "null" };
+    const elementFilter = c.op === "elemMatch" ? inner({ kind: "column", ref: `${alias}.v`, mapping: elementMapping }) : undefined;
+    return columnPredicate(c.op, c.operand, mapping, ref, columnCtx, elementFilter, alias);
   }
-  const elementFilter = c.op === "elemMatch" ? inner({ kind: "jsonb", ref: `${alias}.v` }) : undefined;
-  return jsonbPredicate(c, resolved.base, resolved.rest, ctx.params, resolved.unwrapFirst, elementFilter, alias);
+  const elementFilter = c.op === "elemMatch" ? inner({ kind: "json", ref: `${alias}.v` }) : undefined;
+  return jsonPredicate(c, resolved.base, resolved.rest, { params: ctx.params, encoding: ctx.encoding }, resolved.unwrapFirst, elementFilter, alias);
 }
 
 const eq = (path: Path, operand: unknown): Condition => ({ type: "condition", path, op: "eq", operand });
@@ -190,14 +247,15 @@ function translate(filter: Filter, ctx: Context): string {
 }
 
 /**
- * Translates a filter into a PostgreSQL boolean expression with bound parameters (D24, D26).
- * Field paths and operands never reach the text as literals (SEC_BOUND_PARAMETERS,
- * SEC_QUOTE_FIELDS).
+ * Translates a filter into a PostgreSQL boolean expression with bound parameters (D24, D26, D55, D56). Field
+ * paths and operands never reach the text as literals (SEC_BOUND_PARAMETERS, SEC_QUOTE_FIELDS). Each mapped
+ * column holds one model type, so the result selects exactly the rows the evaluator matches (D56); what has
+ * no exact form fails with PROVIDER_EXACT_OR_FAIL, decided by the filter and the options only.
  */
 export function toPostgresWhere(filter: Filter, options: PostgresOptions = {}): PostgresQuery {
   assertBuiltinDepth(filter); // M2: iterative, before the recursive walks below
   assertSupported(filter, supportedOperators, NAME);
-  forEachCondition(filter, checkCondition); // hand-built nodes bypass condition()
+  forEachCondition(filter, (c) => checkCondition(c, options.ecson)); // hand-built nodes bypass condition()
   const ctx = buildContext(options);
   const text = translate(filter, ctx);
   return { text, params: ctx.params.params };

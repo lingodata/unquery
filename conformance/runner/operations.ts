@@ -20,6 +20,7 @@ import {
   type QueryStringOptions,
 } from "@unquery/core";
 import { toMongoFilter } from "@unquery/mongodb";
+import { toPostgresWhere, type PostgresOptions } from "@unquery/postgres";
 import { fromDescription } from "./describe.ts";
 
 /**
@@ -138,6 +139,17 @@ export const operations: Record<string, Operation> = {
     expected: (expect) => expect,
   },
   translateMongoModel: { run: (input, _options, codec) => toMongoFilter(describedFilter(input, codec), { ecson: codec }), expected: (expect) => expect },
+  // `options` are the translator's (`fields`, `tableAlias`, ...); the file's codec goes to the parser and to the
+  // translator (D47, D55). Output `{ text, params }`, plain JSON.
+  translatePostgres: {
+    run: (input, options, codec) =>
+      toPostgresWhere(parseJsonFilter(input as string | Record<string, JsonValue>, parseOptions(undefined, codec)), { ...(options as PostgresOptions | undefined), ecson: codec }),
+    expected: (expect) => expect,
+  },
+  translatePostgresModel: {
+    run: (input, options, codec) => toPostgresWhere(describedFilter(input, codec), { ...(options as PostgresOptions | undefined), ecson: codec }),
+    expected: (expect) => expect,
+  },
   // `input` is the model with described operands; `expect` is the JSON form of the model (D06), plain JSON.
   toModelJson: { run: (input, _options, codec) => toModelJson(describedFilter(input, codec), codec), expected: (expect) => expect },
 };

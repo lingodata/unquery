@@ -1,17 +1,19 @@
 // Differential tests shared by the PGlite run (pglite.test.ts) and the optional real-server run
-// (integration.test.ts): the translator's SQL runs on a real PostgreSQL and must agree with the
-// in-memory evaluator (the oracle, D13) on every row, and never yield NULL.
+// (integration.test.ts): the translator's SQL runs on a real PostgreSQL and must agree with the in-memory
+// evaluator (the oracle, D13) on every row, and never yield NULL. Documents live in json columns, one per
+// top-level field (D55: the document column of 0.1 is gone), stored under the caller's invariant: plain JSON,
+// no -0, NaN or infinities, member names starting with "$" escaped (a document outside it is skipped).
+// Typed columns are covered by exact-types.test.ts.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { encode, OpaqueTemporal, UnknownTag } from "@ecson/core";
 import { condition, elementCondition, evaluate, nor, not, or, and, parseJsonFilter, typeOf, UnQueryError } from "@unquery/core";
-import type { Filter, JsonValue } from "@unquery/core";
+import type { Filter, JsonValue, Path } from "@unquery/core";
 import { fromDescription } from "../../../conformance/runner/describe.ts";
 import { repoRoot, type VectorFile } from "../../../conformance/runner/vectors.ts";
 import { toPostgresWhere } from "../src/index.ts";
-import type { PostgresOptions } from "../src/index.ts";
+import type { FieldMapping, PostgresOptions } from "../src/index.ts";
 
 /** What the differential tests need from a database: a single connection (temporary tables). */
 export interface Db {
@@ -19,42 +21,77 @@ export interface Db {
   exec(sql: string): Promise<unknown>;
 }
 
-export function registerDifferentialTests(db: Db, label: string): void {
+// The stored form of a document under the storage invariant (D55), or undefined when it has none: plain JSON,
+// `undefined` members left out and `undefined` elements null (NULL_UNDEFINED, NULL_UNDEFINED_ELEMENT), names
+// starting with "$" escaped with one more "$".
+export function storedForm(value: unknown): JsonValue | undefined {
+  switch (typeOf(value)) {
+    case "null":
+    case "boolean":
+      return value as JsonValue;
+    case "string":
+      return (value as string).includes("\u0000") || !(value as string).isWellFormed() ? undefined : (value as string);
+    case "number":
+      return Number.isFinite(value) && !Object.is(value, -0) ? (value as number) : undefined;
+    case "array": {
+      const items = (value as unknown[]).map((v) => (v === undefined ? null : storedForm(v)));
+      return items.includes(undefined) ? undefined : (items as JsonValue[]);
+    }
+    case "object": {
+      const out: Record<string, JsonValue> = {};
+      for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+        if (v === undefined) continue;
+        const form = storedForm(v);
+        if (form === undefined || k.includes("\u0000") || !k.isWellFormed()) return undefined;
+        Object.defineProperty(out, k.startsWith("$") ? `$${k}` : k, { value: form, enumerable: true, writable: true, configurable: true });
+      }
+      return out;
+    }
+    default:
+      return undefined;
+  }
+}
 
+// A document the fields can hold: an object (a document root that is an array would be walked element by
+// element by the evaluator, PATH_ARRAYS; mapped columns describe the members of one object) with a stored form.
+const storable = (doc: unknown): boolean => typeOf(doc) === "object" && storedForm(doc) !== undefined;
+
+// Top-level field names a filter's conditions reach (elemMatch operands are relative to the element).
+function topNames(filter: Filter, into: Set<string>): Set<string> {
+  if (filter.type === "condition") {
+    const first = (filter.path as Path)[0];
+    if (typeof first === "string") into.add(first);
+  } else if (filter.type === "not") topNames(filter.filter, into);
+  else for (const f of filter.filters) topNames(f, into);
+  return into;
+}
+
+export function registerDifferentialTests(db: Db, label: string): void {
   interface Row {
     id: number;
     m: unknown;
   }
 
-  // Documents the jsonb column can hold as their ECSON tree and the evaluator sees as the same JSON
-  // (-0, NaN and the infinities included: stored as {"$number": ...}, D26).
-  function isPlainJson(value: unknown): boolean {
-    switch (typeOf(value)) {
-      case "null":
-      case "boolean":
-      case "undefined": // NULL_UNDEFINED: stored as {"$undefined": true}, read as missing
-        return true;
-      case "string":
-        return !(value as string).includes("\u0000") && (value as string).isWellFormed();
-      case "number":
-        return true;
-      case "array":
-        return (value as unknown[]).every(isPlainJson);
-      case "object":
-        return Object.entries(value as Record<string, unknown>).every(([k, v]) => isPlainJson(k) && isPlainJson(v));
-      default:
-        return false;
-    }
-  }
-
-  const tree = (doc: unknown): string => JSON.stringify(encode(doc));
-
-  /** Runs `filter` over the rows of `table` and returns `m` per row id. */
-  async function run(table: string, filter: Filter, options?: PostgresOptions, alias = table): Promise<Map<number, unknown>> {
-    const { text, params } = toPostgresWhere(filter, options);
-    const result = await db.query<Row>(`SELECT id, (${text}) AS m FROM ${table} AS ${alias} ORDER BY id`, params);
+  /**
+   * Runs `filter` over the documents of `table` (columns id, doc), each top-level field of the filter mapped to a
+   * json column `doc -> name` of a derived table, with nullAs "missing" (an absent key is SQL NULL). Returns `m`
+   * per row id.
+   */
+  async function run(table: string, filter: Filter, extra: PostgresOptions = {}): Promise<Map<number, unknown>> {
+    const names = [...topNames(filter, new Set())];
+    const fields: Record<string, FieldMapping> = {};
+    const columns = names.map((name, i) => {
+      fields[JSON.stringify(name)] = { column: `f${i}`, type: "json", nullAs: "missing" };
+      return `doc -> $${i + 1}::text AS "f${i}"`;
+    });
+    const { text, params } = toPostgresWhere(filter, { fields, ...extra, firstParam: names.length + 1 });
+    const alias = extra.tableAlias ?? "r";
+    const sql = `SELECT id, (${text}) AS m FROM (SELECT ${["id", ...columns].join(", ")} FROM ${table}) AS "${alias.replaceAll('"', '""')}" ORDER BY id`;
+    const result = await db.query<Row>(sql, [...names, ...params]);
     return new Map(result.rows.map((r) => [r.id, r.m]));
   }
+
+  const tree = (value: unknown): string => JSON.stringify(storedForm(value));
 
   // ---- differential test over conformance/vectors/core/evaluate.json ----
 
@@ -87,12 +124,12 @@ export function registerDifferentialTests(db: Db, label: string): void {
       continue;
     }
     const doc = fromDescription(input.doc);
-    if (!isPlainJson(doc)) {
+    if (!storable(doc)) {
       skipped.doc!.push(c.name);
       continue;
     }
     try {
-      toPostgresWhere(filter);
+      toPostgresWhere(filter, { unmapped: "missing", fields: Object.fromEntries([...topNames(filter, new Set())].map((n) => [JSON.stringify(n), { column: "x", type: "json" }])) });
     } catch (error) {
       if (!(error instanceof UnQueryError)) throw error;
       skipped.translate!.push(`${c.name} (${error.code})`);
@@ -118,6 +155,7 @@ export function registerDifferentialTests(db: Db, label: string): void {
     assert.deepEqual(failures, []);
     assert.ok(ran >= 120, `expected most vector cases to run, ran ${ran}`);
   });
+
 
   // Extra documents for the cross product: edge cases of D10/D11 not all present in the vectors.
   const extraDocs: unknown[] = [
@@ -294,8 +332,10 @@ export function registerDifferentialTests(db: Db, label: string): void {
     { a: { "@regex": "^5+0" } },
   ];
 
-  test("cross product: every translatable filter on every plain document", async () => {
-    const docs = [...vectors.cases.filter((c) => c.error === undefined).map((c) => fromDescription((c.input as { doc: unknown }).doc)), ...extraDocs].filter(isPlainJson);
+  test("cross product: every translatable filter on every stored document", async () => {
+    const docs = [...vectors.cases.filter((c) => c.error === undefined).map((c) => fromDescription((c.input as { doc: unknown }).doc)), ...extraDocs].filter(
+      storable,
+    );
     const filters: Filter[] = [];
     for (const c of vectors.cases) {
       if (c.error !== undefined || c.op !== "evaluate") continue;
@@ -304,51 +344,56 @@ export function registerDifferentialTests(db: Db, label: string): void {
     // JSON_EMPTY_LISTS: empty lists are model-only (the JSON syntax rejects them).
     const emptyLists = [condition(["a", "b"], "in", []), condition(["a", "b"], "nin", [])];
     filters.push(...extraFilters.map((f) => parseJsonFilter(f)), ...specialFilters, ...emptyLists);
-    await db.exec("CREATE TEMP TABLE x (id int PRIMARY KEY, body jsonb)");
-    for (const [i, doc] of docs.entries()) await db.query("INSERT INTO x (id, body) VALUES ($1, $2::jsonb)", [i, tree(doc)]);
-    // Alias, custom document column and a placeholder offset, as a caller embedding the clause would use.
-    const options: PostgresOptions = { documentColumn: "body", tableAlias: "r", firstParam: 1 };
+    await db.exec("CREATE TEMP TABLE x (id int PRIMARY KEY, doc jsonb)");
+    for (const [i, doc] of docs.entries()) await db.query("INSERT INTO x (id, doc) VALUES ($1, $2::jsonb)", [i, tree(doc)]);
+    // An alias, as a caller embedding the clause would use.
+    const options: PostgresOptions = { tableAlias: "r" };
     const failures: string[] = [];
     let checks = 0;
+    let refused = 0;
     for (const filter of filters) {
       let rows: Map<number, unknown>;
       try {
-        rows = await run("x", filter, options, '"r"');
+        rows = await run("x", filter, options);
       } catch (error) {
-        if (error instanceof UnQueryError) continue;
-        throw error;
+        if (!(error instanceof UnQueryError)) throw error;
+        refused++;
+        continue;
       }
       for (const [i, doc] of docs.entries()) {
         checks++;
         const m = rows.get(i); // a NULL would differ from the evaluator's boolean
         const expected = evaluate(filter, doc);
-        if (m !== expected) failures.push(`${tree(filter)} on ${tree(doc)}: PostgreSQL ${String(m)}, evaluator ${expected}`);
+        if (m !== expected) failures.push(`${JSON.stringify(filter)} on ${tree(doc)}: PostgreSQL ${String(m)}, evaluator ${expected}`);
       }
     }
-    console.log(`cross product on ${label}: ${filters.length} filters x ${docs.length} documents, ${checks} checks`);
+    console.log(`cross product on ${label}: ${filters.length} filters (${refused} refused) x ${docs.length} documents, ${checks} checks`);
     assert.deepEqual(failures.slice(0, 20), []);
   });
 
-  test("a json column holds the value of its field", async () => {
+  test("a json column holds the value of its field; nullAs says what SQL NULL is", async () => {
     await db.exec("CREATE TEMP TABLE j (id int PRIMARY KEY, data jsonb)");
     const values: unknown[] = [null, 1, [1, 2], { b: 1 }, [{ b: 1 }, { b: [2] }], "s"];
-    // Row 0 is SQL NULL: the field is absent (MISSING).
+    // Row 0 is SQL NULL.
     await db.query("INSERT INTO j (id, data) VALUES (0, NULL)");
     for (const [i, v] of values.entries()) await db.query("INSERT INTO j (id, data) VALUES ($1, $2::jsonb)", [i + 1, tree(v)]);
-    const docs = [{}, ...values.map((v) => ({ f: v }))];
-    const options: PostgresOptions = { documentColumn: null, fields: { f: { column: "data", type: "json" } } };
     const failures: string[] = [];
-    for (const json of [{ f: null }, { f: { "@exists": true } }, { f: 1 }, { f: [1, 2] }, { "f.b": 1 }, { "f.b": 2 }, { "f.b": null }, { f: { "@size": 2 } }, { f: { "@gt": 0 } }, { "f[0]": 1 }, { "f[1].b": 2 }, { "f[1].b[0]": 2 }, { f: { "@elemMatch": { b: 1 } } }, { f: { "@elemMatch": { "@gt": 1 } } }] as Record<string, JsonValue>[]) {
-      const filter = parseJsonFilter(json);
-      const rows = await run("j", filter, options);
-      for (const [i, doc] of docs.entries()) {
-        if (rows.get(i) !== evaluate(filter, doc)) failures.push(`${JSON.stringify(json)} row ${i}: ${String(rows.get(i))}`);
+    for (const nullAs of ["missing", "null"] as const) {
+      const docs = [nullAs === "missing" ? {} : { f: null }, ...values.map((v) => ({ f: v }))];
+      const options: PostgresOptions = { fields: { f: { column: "data", type: "json", nullAs } } };
+      for (const json of [{ f: null }, { f: { "@exists": true } }, { f: { "@exists": false } }, { f: 1 }, { f: [1, 2] }, { "f.b": 1 }, { "f.b": 2 }, { "f.b": null }, { f: { "@size": 2 } }, { f: { "@gt": 0 } }, { "f[0]": 1 }, { "f[1].b": 2 }, { "f[1].b[0]": 2 }, { f: { "@elemMatch": { b: 1 } } }, { f: { "@elemMatch": { "@gt": 1 } } }] as Record<string, JsonValue>[]) {
+        const filter = parseJsonFilter(json);
+        const { text, params } = toPostgresWhere(filter, options);
+        const rows = new Map((await db.query<Row>(`SELECT id, (${text}) AS m FROM j ORDER BY id`, params)).rows.map((r) => [r.id, r.m]));
+        for (const [i, doc] of docs.entries()) {
+          if (rows.get(i) !== evaluate(filter, doc)) failures.push(`${nullAs} ${JSON.stringify(json)} row ${i}: ${String(rows.get(i))}`);
+        }
       }
     }
     assert.deepEqual(failures, []);
   });
 
-  test("operand ECSON trees and key parameters survive the driver", async () => {
+  test("operands and key parameters survive the driver", async () => {
     // A plain key starting with "$" is stored escaped and matched by the escaped operand.
     await db.exec("CREATE TEMP TABLE k (id int PRIMARY KEY, doc jsonb)");
     await db.query("INSERT INTO k VALUES (1, $1::jsonb)", [tree({ "x'); DROP TABLE k; --": { $ref: "y" } })]);
@@ -371,269 +416,4 @@ export function registerDifferentialTests(db: Db, label: string): void {
       assert.equal((await run("w", parseJsonFilter(json))).get(1), expected, JSON.stringify(json));
     }
   });
-
-  // ---- mapped columns (D26): real execution of the column shapes ----
-
-  const columnOptions: PostgresOptions = {
-    documentColumn: null,
-    fields: {
-      s: { column: "s", type: "string" },
-      n: { column: "n", type: "number" },
-      b: { column: "b", type: "boolean" },
-      d: { column: "d", type: "date" },
-      bi: { column: "bi", type: "bigint" },
-      pd: { column: "pd", type: "plaindate" },
-      sa: { column: "sa", type: "string", array: true },
-      na: { column: "na", type: "number", array: true },
-      dec: { column: "dec", type: "decimal" },
-      ins: { column: "ins", type: "instant" },
-      pdt: { column: "pdt", type: "plaindatetime" },
-      pt: { column: "pt", type: "plaintime" },
-    },
-  };
-
-  interface ColumnRow {
-    s: string | null;
-    n: number | null;
-    b: boolean | null;
-    d: string | null;
-    bi: bigint | null;
-    pd: string | null;
-    sa: (string | null)[] | null;
-    na: (number | null)[] | null;
-    dec?: string;
-    ins?: string;
-    pdt?: string;
-    pt?: string;
-  }
-
-  const columnRows: ColumnRow[] = [
-    { s: "ana", n: 1, b: true, d: "2024-01-01T00:00:00.000Z", bi: 10n, pd: "2024-01-01", sa: ["a", "b"], na: [1, 2], dec: "1.5", ins: "2024-01-01T00:00:00Z", pdt: "2024-01-01T10:00:00", pt: "10:00:00" },
-    { s: "Bia", n: 2.5, b: false, d: "2024-06-01T12:00:00.500Z", bi: 9007199254740993n, pd: "2023-12-31", sa: ["b", null], na: [], dec: "-0.25", ins: "2024-01-01T00:00:00.000001Z", pdt: "2024-01-01T10:00:00.5", pt: "23:59:59.999999" },
-    { s: null, n: null, b: null, d: null, bi: null, pd: null, sa: null, na: null },
-    { s: "", n: -3, b: null, d: "1999-12-31T23:59:59.999Z", bi: -1n, pd: null, sa: [], na: [null] },
-    { s: "\u{1F600}", n: 0, b: true, d: "2024-01-01T00:00:00.000Z", bi: 0n, pd: "2024-01-01", sa: ["é", "\u{1F600}", "a_c"], na: [2, 1] },
-    { s: "a_c", n: 1e-7, b: false, d: null, bi: 10n, pd: "0001-01-01", sa: [null], na: [1, 2, 3] },
-    // I2: NaN sorts above every number in PostgreSQL but is never in a range for the evaluator.
-    { s: "nan", n: NaN, b: null, d: null, bi: null, pd: null, sa: null, na: [NaN, 1] },
-    { s: "inf", n: Infinity, b: null, d: null, bi: null, pd: null, sa: null, na: [Infinity, -Infinity, -0] },
-    { s: "-inf", n: -Infinity, b: null, d: null, bi: null, pd: null, sa: null, na: [NaN] },
-    { s: "-0", n: -0, b: null, d: null, bi: null, pd: null, sa: null, na: [-0, null] },
-  ];
-
-  // The evaluator's view of a row: SQL NULL is null (a column always exists), dates are Date and
-  // Temporal values are opaque, as ECSON decodes them.
-  function hostRow(r: ColumnRow): Record<string, unknown> {
-    return {
-      ...r,
-      d: r.d === null ? null : new Date(r.d),
-      pd: r.pd === null ? null : new OpaqueTemporal("PlainDate", r.pd),
-      dec: r.dec === undefined ? null : new UnknownTag("$numberDecimal", r.dec),
-      ins: r.ins === undefined ? null : new OpaqueTemporal("Instant", r.ins),
-      pdt: r.pdt === undefined ? null : new OpaqueTemporal("PlainDateTime", r.pdt),
-      pt: r.pt === undefined ? null : new OpaqueTemporal("PlainTime", r.pt),
-    };
-  }
-
-  const D = (iso: string) => new Date(iso);
-  const PD = (text: string) => new OpaqueTemporal("PlainDate", text);
-
-  const columnFilters: Filter[] = [
-    ...(["s", "n", "b", "d", "bi", "pd", "sa", "na", "dec", "ins", "pdt", "pt"] as const).flatMap((f) => [
-      condition([f], "eq", null),
-      condition([f], "ne", null),
-      condition([f], "exists", true),
-      condition([f], "exists", false),
-    ]),
-    condition(["s"], "eq", "ana"),
-    condition(["s"], "eq", "ANA"),
-    condition(["s"], "eq", ""),
-    condition(["s"], "eq", 1),
-    condition(["s"], "ne", "ana"),
-    condition(["s"], "in", ["ana", null]),
-    condition(["s"], "nin", ["ana", "Bia"]),
-    condition(["s"], "gt", "Z"),
-    condition(["s"], "gte", "￿"),
-    condition(["s"], "lt", "b"),
-    condition(["s"], "lte", ""),
-    condition(["s"], "like", "a%"),
-    condition(["s"], "like", "_"),
-    condition(["s"], "like", "a\\_c"),
-    condition(["s"], "like", "a_c"),
-    condition(["s"], "like", "%"),
-    condition(["s"], "all", ["ana"]),
-    condition(["s"], "size", 0),
-    condition(["n"], "eq", 1),
-    condition(["n"], "eq", 1e-7),
-    condition(["n"], "eq", "1"),
-    condition(["n"], "ne", 1),
-    condition(["n"], "gt", 0),
-    condition(["n"], "gte", 0),
-    condition(["n"], "lt", 1),
-    condition(["n"], "lte", -3),
-    condition(["n"], "in", [1, 2.5, null]),
-    condition(["n"], "nin", [0, -3]),
-    condition(["n"], "like", "1%"),
-    condition(["n"], "eq", NaN),
-    condition(["n"], "eq", Infinity),
-    condition(["n"], "eq", -Infinity),
-    condition(["n"], "eq", 0),
-    condition(["n"], "eq", -0),
-    condition(["n"], "ne", NaN),
-    condition(["n"], "gt", -Infinity),
-    condition(["n"], "gte", -Infinity),
-    condition(["n"], "lt", Infinity),
-    condition(["n"], "lte", Infinity),
-    condition(["n"], "gte", Infinity),
-    condition(["n"], "lte", 0),
-    condition(["n"], "gt", -0),
-    condition(["n"], "in", [NaN, 1]),
-    condition(["n"], "nin", [NaN, Infinity]),
-    condition(["b"], "eq", true),
-    condition(["b"], "eq", false),
-    condition(["b"], "ne", true),
-    condition(["b"], "eq", 1),
-    condition(["d"], "eq", D("2024-01-01T00:00:00Z")),
-    condition(["d"], "ne", D("2024-01-01T00:00:00Z")),
-    condition(["d"], "gt", D("2024-01-01T00:00:00Z")),
-    condition(["d"], "lte", D("2024-06-01T12:00:00.500Z")),
-    condition(["d"], "lt", D("2000-01-01T00:00:00Z")),
-    condition(["d"], "eq", "2024-01-01T00:00:00.000Z"),
-    condition(["bi"], "eq", 10n),
-    condition(["bi"], "eq", 9007199254740993n),
-    condition(["bi"], "eq", 9007199254740992n),
-    condition(["bi"], "eq", 10),
-    condition(["bi"], "gt", 9007199254740992n),
-    condition(["bi"], "lt", 0n),
-    condition(["pd"], "eq", PD("2024-01-01")),
-    condition(["pd"], "gte", PD("2024-01-01")),
-    condition(["pd"], "lt", PD("2000-01-01")),
-    // EQUALITY_DECIMAL: by value, in equality and in ranges.
-    condition(["dec"], "eq", new UnknownTag("$numberDecimal", "1.5")),
-    condition(["dec"], "eq", new UnknownTag("$numberDecimal", "1.500")),
-    condition(["dec"], "eq", new UnknownTag("$numberDecimal", "-0.25")),
-    condition(["dec"], "gt", new UnknownTag("$numberDecimal", "0")),
-    condition(["dec"], "lte", new UnknownTag("$numberDecimal", "-2.5E-1")),
-    condition(["dec"], "lt", new UnknownTag("$numberDecimal", "Infinity")),
-    condition(["dec"], "gte", new UnknownTag("$numberDecimal", "-inf")),
-    // PATH_INDEX on array columns (1-based in PostgreSQL; past the end is missing).
-    condition(["sa", 0], "eq", "a"),
-    condition(["sa", 1], "eq", null),
-    condition(["sa", 1], "exists", true),
-    condition(["sa", 1], "exists", false),
-    condition(["sa", 1], "ne", "b"),
-    condition(["na", 0], "gt", 1),
-    condition(["na", 2], "in", [3, null]),
-    condition(["s", 0], "eq", "ana"),
-    // ELEM_MATCH on array columns.
-    condition(["na"], "elemMatch", and([elementCondition([], "gt", 1), elementCondition([], "lt", 3)])),
-    condition(["sa"], "elemMatch", elementCondition([], "eq", null)),
-    condition(["sa"], "elemMatch", not(elementCondition([], "like", "a%"))),
-    condition(["sa"], "elemMatch", elementCondition(["x"], "eq", null)),
-    condition(["sa"], "elemMatch", elementCondition(["x"], "eq", 1)),
-    condition(["s"], "elemMatch", elementCondition([], "eq", "ana")),
-    // LIKE_ESCAPE, REGEX_DIALECT
-    condition(["s"], "like", "a\\_c"),
-    condition(["sa"], "like", "a\\_%"),
-    condition(["s"], "regex", "^a"),
-    condition(["s"], "regex", /^b/i),
-    condition(["sa"], "regex", "c$"),
-    condition(["n"], "regex", "1"),
-    condition(["dec"], "eq", 1.5),
-    condition(["ins"], "eq", new OpaqueTemporal("Instant", "2024-01-01T00:00:00Z")),
-    condition(["ins"], "gt", new OpaqueTemporal("Instant", "2024-01-01T00:00:00Z")),
-    condition(["ins"], "eq", D("2024-01-01T00:00:00Z")),
-    condition(["pdt"], "gte", new OpaqueTemporal("PlainDateTime", "2024-01-01T10:00:00.25")),
-    condition(["pdt"], "eq", new OpaqueTemporal("PlainDateTime", "2024-01-01T10:00:00.5")),
-    condition(["pt"], "lt", new OpaqueTemporal("PlainTime", "12:00:00")),
-    condition(["pt"], "eq", new OpaqueTemporal("PlainTime", "23:59:59.999999")),
-    condition(["sa"], "eq", "b"),
-    condition(["sa"], "eq", ["a", "b"]),
-    condition(["sa"], "eq", ["b", "a"]),
-    condition(["sa"], "eq", []),
-    condition(["sa"], "eq", ["b", null]),
-    condition(["sa"], "ne", "b"),
-    condition(["sa"], "in", ["a", "é"]),
-    condition(["sa"], "nin", ["a", null]),
-    condition(["sa"], "gt", "b"),
-    condition(["sa"], "lte", "a"),
-    condition(["sa"], "like", "a%"),
-    condition(["sa"], "like", "_"),
-    condition(["sa"], "all", ["a", "b"]),
-    condition(["sa"], "all", [null]),
-    condition(["sa"], "all", ["b", 1]),
-    condition(["sa"], "size", 0),
-    condition(["sa"], "size", 2),
-    condition(["sa"], "eq", 1),
-    condition(["na"], "eq", 1),
-    condition(["na"], "eq", [1, 2]),
-    condition(["na"], "eq", [2, 1]),
-    condition(["na"], "eq", [null]),
-    condition(["na"], "gt", 2),
-    condition(["na"], "lt", 1),
-    condition(["na"], "all", [1, 2]),
-    condition(["na"], "size", 3),
-    condition(["na"], "in", [3, null]),
-    condition(["na"], "eq", NaN),
-    condition(["na"], "eq", 0),
-    condition(["na"], "eq", [NaN, 1]),
-    condition(["na"], "gt", 1),
-    condition(["na"], "gte", 1),
-    condition(["na"], "lte", Infinity),
-    condition(["na"], "gt", -Infinity),
-    condition(["na"], "lt", 0),
-    condition(["na"], "all", [NaN]),
-    condition(["na"], "nin", [NaN]),
-    and([condition(["s"], "eq", "ana"), condition(["n"], "eq", 1)]),
-    or([condition(["s"], "eq", null), condition(["n"], "gt", 1)]),
-    nor([condition(["b"], "eq", true), condition(["b"], "eq", null)]),
-    not(condition(["sa"], "eq", "b")),
-    and([]),
-    or([]),
-  ];
-
-  test("mapped columns: every predicate shape returns the evaluator's boolean", async () => {
-    await db.exec(
-      "CREATE TEMP TABLE cols (id int PRIMARY KEY, s text, n double precision, b boolean, d timestamptz, bi bigint, pd date, sa text[], na double precision[], dec numeric, ins timestamptz, pdt timestamp, pt time)",
-    );
-    for (const [i, r] of columnRows.entries()) {
-      await db.query("INSERT INTO cols VALUES ($1, $2, $3, $4, $5::timestamptz, $6::bigint, $7::date, $8::text[], $9::double precision[], $10::numeric, $11::timestamptz, $12::timestamp, $13::time)", [
-        i,
-        r.s,
-        r.n,
-        r.b,
-        r.d,
-        r.bi === null ? null : String(r.bi),
-        r.pd,
-        r.sa,
-        r.na,
-        r.dec ?? null,
-        r.ins ?? null,
-        r.pdt ?? null,
-        r.pt ?? null,
-      ]);
-    }
-    const failures: string[] = [];
-    for (const filter of columnFilters) {
-      const rows = await run("cols", filter, columnOptions);
-      for (const [i, r] of columnRows.entries()) {
-        const m = rows.get(i);
-        const expected = evaluate(filter, hostRow(r));
-        if (m !== expected) failures.push(`${toPostgresWhere(filter, columnOptions).text} row ${i}: PostgreSQL ${String(m)}, evaluator ${expected}`);
-      }
-    }
-    assert.deepEqual(failures, []);
-  });
-
-  test("mapped columns with a table alias and a placeholder offset", async () => {
-    const options: PostgresOptions = { ...columnOptions, tableAlias: "c" };
-    const filter = and([condition(["s"], "like", "%a%"), condition(["na"], "all", [1])]);
-    const { text, params } = toPostgresWhere(filter, { ...options, firstParam: 2 });
-    const result = await db.query<Row>(`SELECT id, (${text}) AS m FROM cols AS c WHERE id >= $1 ORDER BY id`, [0, ...params]);
-    assert.deepEqual(
-      result.rows.map((r) => r.m),
-      columnRows.map((r) => evaluate(filter, hostRow(r))),
-    );
-  });
-
 }
