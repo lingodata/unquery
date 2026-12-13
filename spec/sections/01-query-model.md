@@ -268,10 +268,12 @@ Data sources disagree on these cases, so providers must translate them explicitl
 | Filter | MongoDB | SQL (PostgreSQL) | Notion |
 |---|---|---|---|
 | `eq null` | `{ f: null }` (native: matches null and missing) | `f IS NULL` | property is empty |
-| `exists false` | `{ f: { $exists: false } }` | not expressible for columns that always exist: matches nothing; for JSON columns, `NOT (doc ? 'f')` | property not in the database: matches every row |
+| `exists false` | `{ f: { $exists: false } }` | when `NULL` stands for `null`, the column always exists, so this matches nothing; when `NULL` stands for a missing field, `f IS NULL`; for JSON columns, `NOT (doc ? 'f')` | property not in the database: matches every row |
 | `ne v` | `{ f: { $ne: v } }` (native: matches null and missing) | `f IS DISTINCT FROM v` (plain `f <> v` would skip `NULL`) | property is empty or different from `v` |
 | `nin [a, b]` | `{ f: { $nin: [a, b] } }` | `f IS NULL OR f NOT IN (a, b)` | property is empty or not one of the values |
 | `gt v` | `{ f: { $gt: v } }` (native type bracketing) | `f > v`, with `v` bound to the column type; a type mismatch matches nothing | numeric or date property greater than `v` |
+
+The SQL cells depend on what a SQL `NULL` stands for in the column, which is the provider's storage convention: the value `null` (the column always exists, and `null` is stored as `NULL`) or a missing field (`null` itself cannot be stored in that column). `eq null` is `f IS NULL` either way, because both `null` and a missing field match it (`NULL_EQ`).
 
 SQL uses three-valued logic, where `f <> 'x'` is unknown, and therefore excluded, when `f` is `NULL`. UnQuery deliberately follows two-valued logic, so a filter with these operators returns the same documents from any provider.
 :::
