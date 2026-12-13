@@ -49,3 +49,7 @@
 ## 2026-12-10
 
 - [PostgreSQL translator back](docs/changelog/2026-12-10-postgres.md) (D54 to D58, S39 open): `@unquery/postgres` 0.2.0 restored from `translators-0.1.2` on `@unquery/core` 0.2.0 and ECSON 0.2.0, for the PostgreSQL provider of the CRUD API. Fields map to typed columns only (the `jsonb` document column is gone): `nullAs: "missing"` reads SQL `NULL` as a missing field, `column` may name a composite type member (`("_meta")."version"`), `bytes` and `uuid` columns, `unmapped`, and the `ecson`, `nativeValue` and `escapeName` options. Exact by construction: each column holds one model type, so an operand of another type matches nothing; numbers bind as `float8`, strings compare `COLLATE "C"`, values a column cannot hold fold at translation time; `json` columns rely on the caller's storage contract. Exact-types test over every column kind on PGlite (PostgreSQL 18) and `postgres:18`; CI job `postgres.yml`, path-filtered. Not published.
+
+## 2026-12-13
+
+- [Spec versions and S39](docs/changelog/2026-12-13-spec-versions.md) (D59, D60): UnQuery 0.1.1, the SQL cells of the note "For providers" under `NO_COERCION` depend on the storage convention (S39 resolved, its reference to the CRUD PostgreSQL provider corrected); a "Changes" section (8) records each version by rule code, and new rules carry `since`.
