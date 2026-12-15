@@ -3,6 +3,7 @@
 import { OpaqueTemporal } from "@ecson/core";
 import { parseDecimal, typeOf, UnQueryError } from "@unquery/core";
 import type { Operator, Path } from "@unquery/core";
+import type { TextKey } from "./collation.ts";
 import { LIKE_ESCAPE, numberText, regexMatch, storable, storableBound, type View } from "./operands.ts";
 import type { ParamList } from "./sql-builder.ts";
 
@@ -227,23 +228,25 @@ function valueTest(x: string, op: Operator, operand: unknown, type: ScalarType, 
   if (op === "like") {
     // LIKE_ESCAPE, NO_COERCION: strings only; a literal U+0000 or lone surrogate is in no stored string.
     if (type !== "string" || !storable(operand as string)) return undefined;
-    return { text: `${textOf(x, ctx)} COLLATE "C" LIKE ${ctx.params.add(operand, "text")} ${LIKE_ESCAPE}` };
+    return { text: `${ctx.text.left(textOf(x, ctx))} LIKE ${ctx.text.right(ctx.params.add(operand, "text"))} ${LIKE_ESCAPE}` };
   }
   const typed = classify(operand, type, ctx.view, ctx.path);
   if (typed.kind === "none") return undefined;
   x = textOf(x, ctx);
-  const left = type === "string" ? `${x} COLLATE "C"` : x; // ORDER_STRINGS: code point order, whatever the collation
-  if (op === "eq") return typed.kind === "value" ? { text: `${left} = ${bind(typed.value, type, ctx.params)}` } : undefined;
+  // ORDER_STRINGS, D62: strings in the condition's collation (code point order under "C" for exact).
+  const left = type === "string" ? ctx.text.left(x) : x;
+  const right = (bound: string): string => (type === "string" ? ctx.text.right(bound) : bound);
+  if (op === "eq") return typed.kind === "value" ? { text: `${left} = ${right(bind(typed.value, type, ctx.params))}` } : undefined;
   const symbol = SYMBOLS[op];
   if (symbol === undefined) throw new TypeError(`operator "${op}" is not a value comparison`);
   const up = op === "gt" || op === "gte";
   if (typed.kind === "beyond") {
     if (typed.bound === undefined) return up === (typed.side === "below") ? { text: `${x} IS NOT NULL`, total: true } : undefined;
-    const bound = bind(typed.bound, type, ctx.params);
+    const bound = right(bind(typed.bound, type, ctx.params));
     if (typed.side === "above") return { text: `${left} ${up ? ">" : "<="} ${bound}` };
     return { text: `${left} ${up ? ">=" : "<"} ${bound}` };
   }
-  const test = `${left} ${symbol} ${bind(typed.value, type, ctx.params)}`;
+  const test = `${left} ${symbol} ${right(bind(typed.value, type, ctx.params))}`;
   // ORDER_UNORDERABLE, D12: PostgreSQL orders a stored NaN above every number (and decimal); the model never puts
   // NaN in a range (range operands are never NaN, S29), and NaN = NaN holds in both.
   if (type === "number") return { text: `(${x} <> 'NaN'::float8 AND ${test})` };
@@ -287,6 +290,8 @@ export interface ColumnContext {
   readonly params: ParamList;
   readonly view: View;
   readonly path: Path;
+  /** The collation of the condition's strings (D62). */
+  readonly text: TextKey;
   /** The column is a `uuid` (or `uuid[]`) column holding strings (sqlType "uuid"). */
   readonly uuid?: boolean;
 }
@@ -370,9 +375,10 @@ function arrayEq(ref: string, operand: unknown, type: ScalarType, ctx: ColumnCon
   if (Array.isArray(operand)) {
     const literal = arrayLiteral(operand, type, ctx);
     if (literal !== undefined) {
-      const left = type === "string" ? `${textOf("u.v", ctx)} COLLATE "C"` : "u.v";
+      const left = type === "string" ? ctx.text.left(textOf("u.v", ctx)) : "u.v";
+      const right = type === "string" ? ctx.text.right("u.w") : "u.w";
       parts.push(
-        `COALESCE(cardinality(${ref}) = cardinality(${literal}) AND NOT EXISTS (SELECT 1 FROM unnest(${ref}, ${literal}) AS u(v, w) WHERE ${left} IS DISTINCT FROM u.w), false)`,
+        `COALESCE(cardinality(${ref}) = cardinality(${literal}) AND NOT EXISTS (SELECT 1 FROM unnest(${ref}, ${literal}) AS u(v, w) WHERE ${left} IS DISTINCT FROM ${right}), false)`,
       );
     }
   }

@@ -1,7 +1,7 @@
 {
   "format": 1,
   "spec": "unquery",
-  "specVersion": "0.1.0",
+  "specVersion": "0.2.0",
   "title": "JSON syntax (spec section 2)",
   "cases": [
     {"name": "implicit eq with a string", "rule": "JSON_IMPLICIT_EQ", "op": "parseJson", "input": {"status": "paid"}, "expect": {"path": ["status"], "op": "eq", "operand": "paid"}},
@@ -181,6 +181,19 @@
     {"name": "a near point with empty coordinates fails", "rule": "GEO_GEOJSON_EMPTY", "op": "parseJson", "input": {"loc": {"@near": {"point": {"type": "Point", "coordinates": []}, "maxDistance": 10}}}, "error": {"rule": "GEO_GEOJSON_EMPTY", "category": "operand"}},
     {"name": "a GeometryCollection holding an empty geometry fails", "rule": "GEO_GEOJSON_EMPTY", "op": "parseJson", "input": {"loc": {"@geoIntersects": {"type": "GeometryCollection", "geometries": [{"type": "Point", "coordinates": []}]}}}, "error": {"rule": "GEO_GEOJSON_EMPTY", "category": "operand"}},
     {"name": "a geoWithin Polygon with empty coordinates fails", "rule": "GEO_GEOJSON_EMPTY", "op": "parseJson", "input": {"loc": {"@geoWithin": {"type": "Polygon", "coordinates": []}}}, "error": {"rule": "GEO_GEOJSON_EMPTY", "category": "operand"}},
-    {"name": "the empty filter is an empty and", "rule": "JSON_EMPTY_FILTER", "op": "parseJson", "input": {}, "expect": {"and": []}}
+    {"name": "the empty filter is an empty and", "rule": "JSON_EMPTY_FILTER", "op": "parseJson", "input": {}, "expect": {"and": []}},
+    {"name": "spec example: @collate beside @eq", "rule": "JSON_COLLATE", "op": "parseJson", "input": {"name": {"@eq": "ana", "@collate": "case-insensitive"}}, "expect": {"path": ["name"], "op": "eq", "operand": "ana", "collation": "case-insensitive"}},
+    {"name": "@collate applies to every operator of the object", "rule": "JSON_COLLATE", "op": "parseJson", "input": {"name": {"@gte": "a", "@lt": "m", "@collate": "case-accent-insensitive"}}, "expect": {"and": [{"path": ["name"], "op": "gte", "operand": "a", "collation": "case-accent-insensitive"}, {"path": ["name"], "op": "lt", "operand": "m", "collation": "case-accent-insensitive"}]}},
+    {"name": "@collate reaches the operators under @not", "rule": "JSON_COLLATE", "op": "parseJson", "input": {"name": {"@not": {"@in": ["x"]}, "@collate": "notion"}}, "expect": {"not": {"path": ["name"], "op": "in", "operand": ["x"], "collation": "notion"}}},
+    {"name": "an inner @collate under @not replaces the outer one", "rule": "JSON_COLLATE", "op": "parseJson", "input": {"name": {"@not": {"@eq": "x", "@collate": "exact"}, "@collate": "notion"}}, "expect": {"not": {"path": ["name"], "op": "eq", "operand": "x", "collation": "exact"}}},
+    {"name": "a native collation name is kept as written", "rule": "COLLATION_NATIVE", "op": "parseJson", "input": {"name": {"@eq": "x", "@collate": "mysql:utf8mb4_0900_ai_ci"}}, "expect": {"path": ["name"], "op": "eq", "operand": "x", "collation": "mysql:utf8mb4_0900_ai_ci"}},
+    {"name": "@collate on a condition inside an elemMatch operand", "rule": "JSON_COLLATE", "op": "parseJson", "input": {"items": {"@elemMatch": {"name": {"@eq": "a", "@collate": "case-insensitive"}}}}, "expect": {"path": ["items"], "op": "elemMatch", "operand": {"path": ["name"], "op": "eq", "operand": "a", "collation": "case-insensitive"}}},
+    {"name": "without @collate the condition names no collation", "rule": "COLLATION_RESOLVE", "op": "parseJson", "input": {"name": "ana"}, "expect": {"path": ["name"], "op": "eq", "operand": "ana"}},
+    {"name": "@collate alone is not an operator", "rule": "JSON_COLLATE", "op": "parseJson", "input": {"name": {"@collate": "case-insensitive"}}, "error": {"rule": "JSON_COLLATE", "category": "syntax"}},
+    {"name": "@collate must be a string", "rule": "JSON_COLLATE", "op": "parseJson", "input": {"name": {"@eq": "x", "@collate": 1}}, "error": {"rule": "JSON_COLLATE", "category": "syntax"}},
+    {"name": "@collate must not be empty", "rule": "JSON_COLLATE", "op": "parseJson", "input": {"name": {"@eq": "x", "@collate": ""}}, "error": {"rule": "JSON_COLLATE", "category": "syntax"}},
+    {"name": "@collate beside @size fails", "rule": "COLLATION_OPERATORS", "op": "parseJson", "input": {"tags": {"@size": 2, "@collate": "case-insensitive"}}, "error": {"rule": "COLLATION_OPERATORS", "category": "syntax"}},
+    {"name": "@collate beside @exists fails", "rule": "COLLATION_OPERATORS", "op": "parseJson", "input": {"name": {"@exists": true, "@collate": "case-insensitive"}}, "error": {"rule": "COLLATION_OPERATORS", "category": "syntax"}},
+    {"name": "@collate beside @elemMatch fails", "rule": "COLLATION_OPERATORS", "op": "parseJson", "input": {"items": {"@elemMatch": {"@eq": 1}, "@collate": "case-insensitive"}}, "error": {"rule": "COLLATION_OPERATORS", "category": "syntax"}}
   ]
 }

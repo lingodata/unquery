@@ -1,7 +1,7 @@
 {
   "format": 1,
   "spec": "unquery",
-  "specVersion": "0.1.0",
+  "specVersion": "0.2.0",
   "title": "MongoDB translator: values of the BSON, References and Error type sets with the parser's codec (D51)",
   "typeSets": ["bson", "references", "error"],
   "descriptions": {"note": "Every case loads the bson, references and error type sets: the runner gives the parser and the translator a codec with exactly them. Host value descriptions are ECSON's: { \"type\": \"bson.decimal128\", \"value\": \"9.99\" } is a Decimal128, { \"type\": \"bson.objectId\", \"hex\": \"...\" } an ObjectId, { \"type\": \"rel\", \"value\": <JSON> } a Rel. BSON values become their canonical Extended JSON v2 forms; a $rel collection object with one id is a DBRef (the default native form); other values without a BSON form fail."},

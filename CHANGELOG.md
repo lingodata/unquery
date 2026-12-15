@@ -53,3 +53,7 @@
 ## 2026-12-13
 
 - [Spec versions and S39](docs/changelog/2026-12-13-spec-versions.md) (D59, D60): UnQuery 0.1.1, the SQL cells of the note "For providers" under `NO_COERCION` depend on the storage convention (S39 resolved, its reference to the CRUD PostgreSQL provider corrected); a "Changes" section (8) records each version by rule code, and new rules carry `since`.
+
+## 2026-12-15
+
+- [Text collations](docs/changelog/2026-12-15-collation.md) (D61 to D63): UnQuery 0.2.0, section 1.3.2: the named collations `exact` (default), `case-insensitive` and `case-accent-insensitive`, native collations named by providers, `@collate` in JSON, `COLLATE 'name'` in SQL and the `~` query string shortcut (`COLLATION_*`, `JSON_COLLATE`, `SQL_COLLATE`, `QS_COLLATE_SHORTCUT`); `@unquery/core` 0.3.0 evaluates the named collations exactly, `@unquery/postgres` 0.3.0 honours them with `casefold` and the `Mn` ranges and native `postgres:<name>` collations, `@unquery/mongodb` 0.4.0 returns the query's `collation` option (`toMongoQuery`) for native `mongodb:<locale>[/<strength>]` collations and refuses the named ones. Not published.

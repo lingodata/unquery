@@ -4,6 +4,7 @@
 import { typeOf, UnQueryError } from "@unquery/core";
 import type { Condition, Path } from "@unquery/core";
 import { jsonForm, LIKE_ESCAPE, regexMatch, storable, storableBound, type JsonEncoding } from "./operands.ts";
+import type { TextKey } from "./collation.ts";
 import type { ParamList } from "./sql-builder.ts";
 
 const SYMBOLS: Readonly<Record<string, string>> = { gt: ">", gte: ">=", lt: "<", lte: "<=" };
@@ -76,7 +77,7 @@ function numberRange(op: string, operand: number, bind: Bind): ((x: string) => s
 
 // D56, ORDER_STRINGS: a string operand against stored strings, in code point order (UTF-8 bytes under "C"). A
 // string no jsonb can hold is replaced by its storable bound (storableBound).
-function stringRange(op: string, operand: string, bind: Bind): (x: string) => string {
+function stringRange(op: string, operand: string, bind: Bind, key: TextKey): (x: string) => string {
   const up = op === "gt" || op === "gte";
   let symbol = SYMBOLS[op] as string;
   let text = operand;
@@ -84,7 +85,7 @@ function stringRange(op: string, operand: string, bind: Bind): (x: string) => st
     text = storableBound(operand);
     symbol = up ? ">=" : "<";
   }
-  return (x) => `(jsonb_typeof(${x}) = 'string' AND (${x} #>> '{}') COLLATE "C" ${symbol} ${bind(text, "text")})`;
+  return (x) => `(jsonb_typeof(${x}) = 'string' AND ${key.left(`(${x} #>> '{}')`)} ${symbol} ${key.right(bind(text, "text"))})`;
 }
 
 /** Translates an elemMatch operand for one array element (D37), given the alias of the element. */
@@ -94,6 +95,8 @@ export type ElementFilter = (alias: string) => string;
 export interface JsonContext {
   readonly params: ParamList;
   readonly encoding: JsonEncoding;
+  /** The collation of the condition's strings (D62). */
+  readonly text: TextKey;
 }
 
 /**
@@ -111,14 +114,14 @@ export function jsonPredicate(
   alias: string,
 ): string {
   const { op, operand, path } = c;
-  const { params, encoding } = ctx;
+  const { params, encoding, text: key } = ctx;
   const bind = binder(params);
   // Operands are checked before any parameter is registered.
   let range: ((x: string) => string) | undefined;
   if (Object.hasOwn(SYMBOLS, op)) {
     const value = encoding.view(operand);
     if (typeof value === "number") range = numberRange(op, value, bind);
-    else if (typeof value === "string") range = stringRange(op, value, bind);
+    else if (typeof value === "string") range = stringRange(op, value, bind, key);
     else if (jsonForm(operand, encoding) !== undefined) {
       // A typed value the caller stores in a native form (nativeValue): jsonb has no order for it.
       throw new UnQueryError("PROVIDER_EXACT_OR_FAIL", "translation", `a range over the native form of a ${typeOf(value)} in a json column has no exact order`, path);
@@ -133,6 +136,10 @@ export function jsonPredicate(
   if (op === "eq" && operand !== null && operand !== undefined) {
     tree = jsonForm(operand, encoding);
     if (tree === undefined) return "FALSE"; // no stored value equals it (NO_COERCION)
+    // D62: a named collation compares transformed texts, which jsonb equality cannot do inside an array or object.
+    if (key.transformed && typeof operand !== "string" && JSON.stringify(tree).includes('"')) {
+      throw new UnQueryError("COLLATION_UNSUPPORTED_FAIL", "unsupported", `the collation "${key.name}" is not applied inside an array or object operand on a json path`, path);
+    }
   }
   let trees: unknown[] = [];
   if (op === "all") {
@@ -156,6 +163,11 @@ export function jsonPredicate(
         // NULL_UNDEFINED_OPERAND, S35: like eq null without the null values.
         return `(NOT EXISTS (SELECT 1 FROM ${cands} AS c(v)) OR ${some("c.v IS NULL")})`;
       }
+      // D62: a string operand under a named collation compares the transformed texts.
+      if (key.transformed && typeof operand === "string") {
+        const value = bind(operand, "text");
+        return some(elementWise((x) => `(jsonb_typeof(${x}) = 'string' AND ${key.left(`(${x} #>> '{}')`)} = ${key.right(value)})`));
+      }
       // EQUALITY_VALUES, D12: jsonb equality is numeric for numbers, ordered for arrays, key-order independent
       // for objects and never across types, which is the model's equality on plain JSON.
       const value = bind(JSON.stringify(tree), "jsonb");
@@ -170,8 +182,8 @@ export function jsonPredicate(
     case "like": {
       // D13, LIKE_ESCAPE: the model only admits `\%`, `\_` and `\\`, which PostgreSQL reads the same with `\`
       // as the escape character; case-sensitive, whole string.
-      const pattern = params.add(operand, "text");
-      return some(elementWise((x) => `(jsonb_typeof(${x}) = 'string' AND (${x} #>> '{}') COLLATE "C" LIKE ${pattern} ${LIKE_ESCAPE})`));
+      const pattern = key.right(params.add(operand, "text"));
+      return some(elementWise((x) => `(jsonb_typeof(${x}) = 'string' AND ${key.left(`(${x} #>> '{}')`)} LIKE ${pattern} ${LIKE_ESCAPE})`));
     }
     case "regex": {
       const { operator, pattern } = regex as { operator: string; pattern: string };

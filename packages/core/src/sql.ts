@@ -6,7 +6,7 @@ import { decodeOperand } from "./operand.ts";
 import { checkDepth, finalizeFilter, type ParseOptions } from "./options.ts";
 import { readIndex, validateSegment, type Path, type PathElement } from "./path.ts";
 
-const KEYWORDS: ReadonlySet<string> = new Set(["OR", "AND", "NOT", "IN", "BETWEEN", "LIKE", "IS", "NULL", "TRUE", "FALSE", "TIMESTAMP", "DATE"]);
+const KEYWORDS: ReadonlySet<string> = new Set(["OR", "AND", "NOT", "IN", "BETWEEN", "LIKE", "IS", "NULL", "TRUE", "FALSE", "TIMESTAMP", "DATE", "COLLATE"]);
 
 const COMP_OPS: readonly (readonly [string, Operator])[] = [
   ["!=", "ne"],
@@ -89,9 +89,10 @@ class SqlParser {
   }
 
   /** Whole `tail` for a known path, with optional leading and trailing WSP. */
+  /** The whole `tail` of a path, with an optional `COLLATE` clause before it (QS_VALUE_ORDER, SQL_COLLATE). */
   parseTailText(path: Path): Filter {
     this.skipWsp();
-    const filter = this.tail(path);
+    const filter = this.tail(path, this.collate());
     this.skipWsp();
     if (this.i < this.text.length) throw reject("unexpected input", this.i);
     return filter;
@@ -143,7 +144,17 @@ class SqlParser {
     }
     const path = this.field();
     this.skipWsp();
-    return this.tail(path);
+    return this.tail(path, this.collate());
+  }
+
+  // SQL_COLLATE: `COLLATE string` between the field and its tail names the collation of the predicate.
+  private collate(): string | undefined {
+    if (!this.keyword("COLLATE")) return undefined;
+    this.skipWsp();
+    const name = this.string();
+    if (name === "") throw reject("COLLATE needs a non-empty collation name", this.i);
+    this.skipWsp();
+    return name;
   }
 
   // field = sql-segment *( "." sql-segment ); sql-segment = name *index (PATH_INDEX, D36).
@@ -193,18 +204,20 @@ class SqlParser {
     return segment;
   }
 
-  private tail(path: Path): Filter {
+  // `collation`: the `COLLATE` clause of the predicate (SQL_COLLATE), on every condition the tail builds.
+  private tail(path: Path, collation?: string): Filter {
+    const cond = (op: Operator, operand: unknown): Filter => condition(path, op, operand, this.options?.ecson, collation);
     const op = this.compOp();
     if (op !== undefined) {
       this.skipWsp();
       // Spec 3.2: `= NULL` is eq null, `!= NULL` and `<> NULL` are ne null; a range with NULL fails (ORDER_TYPES).
-      return condition(path, op, this.literal());
+      return cond(op, this.literal());
     }
     if (this.keyword("IS")) {
       this.skipWsp();
       const negated = this.keyword("NOT");
       this.expectKeyword("NULL");
-      return condition(path, negated ? "ne" : "eq", null);
+      return cond(negated ? "ne" : "eq", null);
     }
     const negated = this.keyword("NOT");
     if (negated) this.skipWsp();
@@ -219,7 +232,7 @@ class SqlParser {
         this.i++;
       }
       this.expectChar(")");
-      return condition(path, negated ? "nin" : "in", items);
+      return cond(negated ? "nin" : "in", items);
     }
     if (this.keyword("BETWEEN")) {
       this.skipWsp();
@@ -227,12 +240,12 @@ class SqlParser {
       this.expectKeyword("AND");
       this.skipWsp();
       const high = this.literal();
-      const range = and([condition(path, "gte", low), condition(path, "lte", high)]);
+      const range = and([cond("gte", low), cond("lte", high)]);
       return negated ? not(range) : range;
     }
     if (this.keyword("LIKE")) {
       this.skipWsp();
-      const like = condition(path, "like", this.string());
+      const like = cond("like", this.string());
       return negated ? not(like) : like;
     }
     throw reject(negated ? "expected IN, BETWEEN or LIKE after NOT" : "expected an operator", this.i);

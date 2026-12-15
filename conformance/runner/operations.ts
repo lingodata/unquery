@@ -19,7 +19,7 @@ import {
   type Path,
   type QueryStringOptions,
 } from "@unquery/core";
-import { toMongoFilter } from "@unquery/mongodb";
+import { toMongoFilter, toMongoQuery } from "@unquery/mongodb";
 import { toPostgresWhere, type PostgresOptions } from "@unquery/postgres";
 import { fromDescription } from "./describe.ts";
 
@@ -46,13 +46,19 @@ export function codecFor(typeSets: readonly string[] | undefined): Codec | undef
 
 // Model comparison (D06, D22): a parsed filter becomes plain data whose `operand` is the host
 // value itself; the expected model has its `operand` written as a host value description.
-type Model = { path: (string | number)[]; op: string; operand: unknown } | { and: Model[] } | { or: Model[] } | { nor: Model[] } | { not: Model };
+type Model = { path: (string | number)[]; op: string; operand: unknown; collation?: string } | { and: Model[] } | { or: Model[] } | { nor: Model[] } | { not: Model };
 
 function hostModel(filter: Filter): Model {
   switch (filter.type) {
     case "condition":
       // D37: the elemMatch operand is a filter, compared in the same form.
-      return { path: [...filter.path], op: filter.op, operand: filter.op === "elemMatch" ? hostModel(filter.operand as Filter) : filter.operand };
+      // D61: the collation, when the condition names one.
+      return {
+        path: [...filter.path],
+        op: filter.op,
+        operand: filter.op === "elemMatch" ? hostModel(filter.operand as Filter) : filter.operand,
+        ...(filter.collation === undefined ? {} : { collation: filter.collation }),
+      };
     case "not":
       return { not: hostModel(filter.filter) };
     default:
@@ -67,7 +73,7 @@ function expectedModel(expect: unknown): Model {
   }
   if ("not" in node) return { not: expectedModel(node.not) };
   const operand = node.op === "elemMatch" ? expectedModel(node.operand) : fromDescription(node.operand);
-  return { path: node.path as (string | number)[], op: node.op as string, operand };
+  return { path: node.path as (string | number)[], op: node.op as string, operand, ...(node.collation === undefined ? {} : { collation: node.collation as string }) };
 }
 
 // JSON_OPERANDS_IN_MODEL (D35): the `*Model` operations take the filter as the model (D06) with
@@ -82,7 +88,7 @@ function describedFilter(description: unknown, codec?: Codec, element = false): 
   }
   if ("not" in node) return not(describedFilter(node.not, codec, element));
   const operand = node.op === "elemMatch" ? describedFilter(node.operand, codec, true) : fromDescription(node.operand);
-  return (element ? elementCondition : condition)(node.path as Path, node.op as Operator, operand, codec);
+  return (element ? elementCondition : condition)(node.path as Path, node.op as Operator, operand, codec, node.collation as string | undefined);
 }
 
 // Vector options are JSON. `hiddenFields` (dot paths, parsed with parsePath) becomes `canRead`, which
@@ -139,6 +145,11 @@ export const operations: Record<string, Operation> = {
     expected: (expect) => expect,
   },
   translateMongoModel: { run: (input, _options, codec) => toMongoFilter(describedFilter(input, codec), { ecson: codec }), expected: (expect) => expect },
+  // D63: `{ filter, collation }`, the filter document and the query's collation option, plain JSON.
+  translateMongoQuery: {
+    run: (input, options, codec) => toMongoQuery(parseJsonFilter(input as string | Record<string, JsonValue>, parseOptions(options, codec)), { ecson: codec }),
+    expected: (expect) => expect,
+  },
   // `options` are the translator's (`fields`, `tableAlias`, ...); the file's codec goes to the parser and to the
   // translator (D47, D55). Output `{ text, params }`, plain JSON.
   translatePostgres: {

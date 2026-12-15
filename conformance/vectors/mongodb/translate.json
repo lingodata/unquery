@@ -1,7 +1,7 @@
 {
   "format": 1,
   "spec": "unquery",
-  "specVersion": "0.1.0",
+  "specVersion": "0.2.0",
   "title": "MongoDB translator: filters in JSON syntax to canonical Extended JSON v2 (D25)",
   "cases": [
     {"name": "eq number is $numberInt", "rule": "OPS_CORE", "op": "translateMongo", "input": {"a": 5}, "expect": {"$or": [{"a": {"$elemMatch": {"$eq": {"$numberInt": "5"}, "$type": ["int", "double"]}}}, {"a": {"$eq": {"$numberInt": "5"}, "$type": ["int", "double"], "$not": {"$type": "array"}}}]}},
@@ -169,6 +169,18 @@
     {"name": "D53: an object operand holding a number in an elemMatch value form fails", "rule": ["PROVIDER_EXACT_OR_FAIL", "NO_COERCION"], "op": "translateMongo", "input": {"a": {"@elemMatch": {"@eq": {"k": 1}}}}, "error": {"rule": "PROVIDER_EXACT_OR_FAIL", "category": "translation"}},
     {"name": "D53: a typed comparison on a path of more than six segments fails", "rule": ["PROVIDER_EXACT_OR_FAIL", "NO_COERCION"], "op": "translateMongo", "input": {"a.b.c.d.e.f.g": 1}, "error": {"rule": "PROVIDER_EXACT_OR_FAIL", "category": "translation"}},
     {"name": "D53: an untyped comparison on a long path stays native", "rule": ["PATH_ARRAYS"], "op": "translateMongo", "input": {"a.b.c.d.e.f.g": "x"}, "expect": {"a.b.c.d.e.f.g": {"$eq": "x"}}},
-    {"name": "D53: an array operand without numbers stays native", "rule": ["EQUALITY_VALUES"], "op": "translateMongo", "input": {"a": ["x", true, null]}, "expect": {"a": {"$eq": ["x", true, null]}}}
+    {"name": "D53: an array operand without numbers stays native", "rule": ["EQUALITY_VALUES"], "op": "translateMongo", "input": {"a": ["x", true, null]}, "expect": {"a": {"$eq": ["x", true, null]}}},
+    {"name": "exact gives the simple collation", "rule": "COLLATION_RESOLVE", "op": "translateMongoQuery", "input": {"s": "x"}, "expect": {"filter": {"s": {"$eq": "x"}}, "collation": {"locale": "simple"}}},
+    {"name": "exact named gives the simple collation", "rule": "COLLATION_RESOLVE", "op": "translateMongoQuery", "input": {"s": {"@eq": "x", "@collate": "exact"}}, "expect": {"filter": {"s": {"$eq": "x"}}, "collation": {"locale": "simple"}}},
+    {"name": "a native mongodb collation is the query option", "rule": "COLLATION_NATIVE", "op": "translateMongoQuery", "input": {"s": {"@eq": "x", "@collate": "mongodb:pt"}}, "expect": {"filter": {"s": {"$eq": "x"}}, "collation": {"locale": "pt"}}},
+    {"name": "a native mongodb collation with a strength", "rule": "COLLATION_NATIVE", "op": "translateMongoQuery", "input": {"s": {"@eq": "x", "@collate": "mongodb:en_US/2"}}, "expect": {"filter": {"s": {"$eq": "x"}}, "collation": {"locale": "en_US", "strength": 2}}},
+    {"name": "mongodb:simple is exact", "rule": "COLLATION_NATIVE", "op": "translateMongoQuery", "input": {"s": {"@eq": "x", "@collate": "mongodb:simple"}}, "expect": {"filter": {"s": {"$eq": "x"}}, "collation": {"locale": "simple"}}},
+    {"name": "conditions without strings take no part in the collation", "rule": "COLLATION_OPERATORS", "op": "translateMongoQuery", "input": {"s": {"@eq": "x", "@collate": "mongodb:pt"}, "n": 5}, "expect": {"filter": {"$and": [{"s": {"$eq": "x"}}, {"$or": [{"n": {"$elemMatch": {"$eq": {"$numberInt": "5"}, "$type": ["int", "double"]}}}, {"n": {"$eq": {"$numberInt": "5"}, "$type": ["int", "double"], "$not": {"$type": "array"}}}]}]}, "collation": {"locale": "pt"}}},
+    {"name": "case-insensitive is refused: no MongoDB collation is Unicode case folding", "rule": "COLLATION_UNSUPPORTED_FAIL", "op": "translateMongoQuery", "input": {"s": {"@eq": "x", "@collate": "case-insensitive"}}, "error": {"rule": "COLLATION_UNSUPPORTED_FAIL", "category": "unsupported"}},
+    {"name": "case-accent-insensitive is refused", "rule": "COLLATION_UNSUPPORTED_FAIL", "op": "translateMongoQuery", "input": {"s": {"@eq": "x", "@collate": "case-accent-insensitive"}}, "error": {"rule": "COLLATION_UNSUPPORTED_FAIL", "category": "unsupported"}},
+    {"name": "two text conditions under different collations fail: one collation per query", "rule": "COLLATION_UNSUPPORTED_FAIL", "op": "translateMongoQuery", "input": {"s": {"@eq": "x", "@collate": "mongodb:pt"}, "t": "y"}, "error": {"rule": "COLLATION_UNSUPPORTED_FAIL", "category": "unsupported"}},
+    {"name": "a collation of another data source fails", "rule": "COLLATION_UNSUPPORTED_FAIL", "op": "translateMongoQuery", "input": {"s": {"@eq": "x", "@collate": "postgres:und-x-icu"}}, "error": {"rule": "COLLATION_UNSUPPORTED_FAIL", "category": "unsupported"}},
+    {"name": "an invalid strength fails", "rule": "COLLATION_UNSUPPORTED_FAIL", "op": "translateMongoQuery", "input": {"s": {"@eq": "x", "@collate": "mongodb:pt/6"}}, "error": {"rule": "COLLATION_UNSUPPORTED_FAIL", "category": "unsupported"}},
+    {"name": "the filter document alone cannot carry a native collation", "rule": "COLLATION_UNSUPPORTED_FAIL", "op": "translateMongo", "input": {"s": {"@eq": "x", "@collate": "mongodb:pt"}}, "error": {"rule": "COLLATION_UNSUPPORTED_FAIL", "category": "unsupported"}}
   ]
 }

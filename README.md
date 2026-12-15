@@ -32,6 +32,8 @@ Operator sets of the spec (section 6, `06-conformance.md`):
 - `@unquery/mongodb`: **Core + Array + Regex**, with `@regex` in MongoDB's dialect (PCRE2, `REGEX_PROVIDER_PASSTHROUGH`). What MongoDB cannot express exactly fails with the code of the rule (`PROVIDER_EXACT_OR_FAIL`); the assumptions it relies on (one numeric type per field, S14; the driver does not store `undefined`) are in its README.
 - `@unquery/postgres`: **Core + Array + Regex**, with `@regex` in PostgreSQL's dialect (POSIX ARE; flag `i` only). Each mapped column holds one model type; inside `jsonb` columns it relies on the caller's storage contract (plain JSON, no `-0`, `NaN` or infinities, escaped `$` names), in its README.
 
+- Text collations (spec 1.3.2, version 0.2.0): `@unquery/core` evaluates the three named collations (`exact`, `case-insensitive`, `case-accent-insensitive`) exactly; `@unquery/postgres` honours the three and the native `postgres:<name>` collations; `@unquery/mongodb` honours `exact` and the native `mongodb:<locale>[/<strength>]` collations as the query's `collation` option, and refuses the two other named ones (no MongoDB collation is Unicode case folding). Each package README has a "Text collation" section.
+
 The declaration is exported as `conformance` (`level`, `sets`; D23). An unsupported operator fails with `OPS_UNSUPPORTED_FAIL`; nothing is silently approximated. The rules that only a data source provider can meet (such as `REGEX_PROVIDER_PASSTHROUGH` and `SEC_BOUND_PARAMETERS`) are covered by the MongoDB and PostgreSQL vectors and appear in the report as "covered (provider rule)". The report per rule is in [`conformance/COVERAGE.md`](conformance/COVERAGE.md).
 
 ## Quick start

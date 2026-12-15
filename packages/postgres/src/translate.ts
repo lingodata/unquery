@@ -1,6 +1,7 @@
-import { assertBuiltinDepth, assertSupported, checkCondition, CORE_OPERATORS, evaluate, forEachCondition, parsePath, UnQueryError } from "@unquery/core";
+import { assertBuiltinDepth, assertSupported, checkCondition, COLLATION_OPERATORS, CORE_OPERATORS, evaluate, forEachCondition, parsePath, UnQueryError } from "@unquery/core";
 import type { Condition, Filter, Operator, Path } from "@unquery/core";
 import { createCodec, type Codec } from "@ecson/core";
+import { textKey } from "./collation.ts";
 import { COLUMN_TYPES, columnPredicate } from "./columns.ts";
 import type { FieldMapping } from "./columns.ts";
 import { jsonPredicate } from "./json.ts";
@@ -33,6 +34,11 @@ export interface PostgresOptions {
    * operands. Default: ECSON's escape, one more `$` before a name that starts with `$`.
    */
   escapeName?: (name: string) => string;
+  /**
+   * COLLATION_RESOLVE (D62): the declared collation of the field at `path` (the CRUD Schema's `collation`), for the
+   * conditions that name none; `undefined` means `exact`. Not asked inside an `elemMatch` operand (relative paths).
+   */
+  collation?: (path: Path) => string | undefined;
 }
 
 export interface PostgresQuery {
@@ -65,6 +71,7 @@ interface Context {
   readonly element?: Element;
   /** Nesting of elemMatch operands, for distinct element aliases (`m1`, `m2`, ...). */
   readonly depth: number;
+  readonly collationOf: ((path: Path) => string | undefined) | undefined;
 }
 
 const KEY_SEPARATOR = "\u0000"; // path segments never contain control characters
@@ -101,7 +108,8 @@ function buildContext(options: PostgresOptions): Context {
   if (Object.hasOwn(options, "documentColumn")) {
     throw new TypeError("documentColumn was removed in @unquery/postgres 0.2.0 (D55): map each field, with json columns for subtrees");
   }
-  const { tableAlias, firstParam = 1, fields = {}, unmapped = "fail", ecson, nativeValue, escapeName = escapeDollar } = options;
+  const { tableAlias, firstParam = 1, fields = {}, unmapped = "fail", ecson, nativeValue, escapeName = escapeDollar, collation } = options;
+  if (collation !== undefined && typeof collation !== "function") throw new TypeError("collation must be a function");
   if (!Number.isSafeInteger(firstParam) || firstParam < 1) throw new TypeError("firstParam must be a positive integer");
   if (unmapped !== "missing" && unmapped !== "fail") throw new TypeError('unmapped is "missing" or "fail"');
   if (nativeValue !== undefined && typeof nativeValue !== "function") throw new TypeError("nativeValue must be a function");
@@ -132,6 +140,7 @@ function buildContext(options: PostgresOptions): Context {
     params: new ParamList(firstParam),
     encoding: { codec: ecson ?? defaultCodec, view: codecView(ecson), native: nativeValue, escapeName },
     depth: 0,
+    collationOf: collation,
   };
 }
 
@@ -185,19 +194,26 @@ function translateCondition(c: Condition, ctx: Context): string {
     case "ne":
       return `NOT (${translateCondition({ ...c, op: "eq" }, ctx)})`; // NULL_NE, PATH_ARRAY_COMPLEMENTS
     case "in":
-      return translateOr((c.operand as unknown[]).map((v) => eq(c.path, v)), ctx); // OPS_CORE: or of eq
+      return translateOr((c.operand as unknown[]).map((v) => eq(c.path, v, c.collation)), ctx); // OPS_CORE: or of eq
     case "nin":
       return `NOT (${translateCondition({ ...c, op: "in" }, ctx)})`;
     default:
       break;
   }
   // D37, PATH_INDEX, D55: a path below a scalar, or unmapped, is missing, the same for every row (or element).
-  if (resolved.kind === "constant") return evaluate({ ...c, path: ["x"] }, {}, { ecson: ctx.encoding.codec }) ? "TRUE" : "FALSE";
+  if (resolved.kind === "constant") {
+    const { collation: _collation, ...plain } = c; // no text to collate: a missing field matches whatever the collation
+    return evaluate({ ...plain, path: ["x"] }, {}, { ecson: ctx.encoding.codec }) ? "TRUE" : "FALSE";
+  }
+  // COLLATION_RESOLVE, D62: the condition's collation, else the field's declared one, else exact; an operator that
+  // compares no strings (exists, size, elemMatch, all, regex) takes none.
+  const declared = ctx.element === undefined && COLLATION_OPERATORS.has(c.op) ? ctx.collationOf?.(c.path) : undefined;
+  const text = textKey(c.collation ?? declared, c.path, ctx.params);
   const alias = `m${ctx.depth + 1}`;
   const inner = (element: Element) => (): string => translate(c.operand as Filter, { ...ctx, element, depth: ctx.depth + 1 });
   if (resolved.kind === "column") {
     let { mapping, ref } = resolved;
-    const columnCtx = { params: ctx.params, view: ctx.encoding.view, path: c.path };
+    const columnCtx = { params: ctx.params, view: ctx.encoding.view, path: c.path, text };
     if (resolved.index !== undefined) {
       // PATH_INDEX: PostgreSQL arrays start at 1 and a position past the end gives NULL; the cardinality tells
       // a stored NULL element (null) from a missing one, and is NULL for a NULL column (missing either way).
@@ -220,13 +236,13 @@ function translateCondition(c: Condition, ctx: Context): string {
     return columnPredicate(c.op, c.operand, mapping, ref, columnCtx, elementFilter, alias);
   }
   const elementFilter = c.op === "elemMatch" ? inner({ kind: "json", ref: `${alias}.v` }) : undefined;
-  return jsonPredicate(c, resolved.base, resolved.rest, { params: ctx.params, encoding: ctx.encoding }, resolved.unwrapFirst, elementFilter, alias);
+  return jsonPredicate(c, resolved.base, resolved.rest, { params: ctx.params, encoding: ctx.encoding, text }, resolved.unwrapFirst, elementFilter, alias);
 }
 
 // Stands for an array element while probing whether a condition reads it (never valid SQL, never emitted).
 const ELEMENT_PROBE = "\u0000element\u0000";
 
-const eq = (path: Path, operand: unknown): Condition => ({ type: "condition", path, op: "eq", operand });
+const eq = (path: Path, operand: unknown, collation: string | undefined): Condition => (collation === undefined ? { type: "condition", path, op: "eq", operand } : { type: "condition", path, op: "eq", operand, collation });
 
 function translateOr(filters: readonly Filter[], ctx: Context): string {
   if (filters.length === 0) return "FALSE";

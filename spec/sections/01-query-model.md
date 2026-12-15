@@ -293,7 +293,7 @@ Other differences that providers must handle:
 
 - **MongoDB numbers**: MongoDB compares 32-bit and 64-bit integers, doubles and Decimal128 as one numeric family, while UnQuery never compares different types (`NO_COERCION`). A provider documents the assumption that each field holds a single numeric type, or checks the type explicitly.
 - **MongoDB objects**: MongoDB compares embedded documents by key order, while UnQuery ignores key order (`EQUALITY_VALUES`). A provider that cannot compare objects without key order fails on object operands with more than one key (`PROVIDER_EXACT_OR_FAIL`).
-- **Notion**: the Notion API does not document whether text conditions are case-sensitive, whether `does_not_equal` includes empty properties, or how a date without time compares with a property that has time. For complements, providers include empty properties explicitly, and fail on conditions they cannot translate exactly instead of approximating them (`PROVIDER_EXACT_OR_FAIL`).
+- **Notion**: the Notion API does not document whether `does_not_equal` includes empty properties, or how a date without time compares with a property that has time. Its text comparison ignores case and trailing spaces and treats NFC and NFD forms as equal (measured on 2026-12-14), so it is none of the named collations of section 1.3.2: a Notion provider offers it only as the native collation `notion`, and fails on a text condition under `exact` or any other collation (`COLLATION_UNSUPPORTED_FAIL`). For complements, providers include empty properties explicitly, and fail on conditions they cannot translate exactly instead of approximating them (`PROVIDER_EXACT_OR_FAIL`).
 :::
 
 ### 1.3.1 Equality and order
@@ -387,16 +387,127 @@ text: >
 code: ORDER_STRINGS
 requirement: MUST
 text: >
-  Range operators MUST order strings by Unicode code point, whatever the
-  collation of the data source.
+  Under the `exact` collation (section 1.3.2), range operators MUST order
+  strings by Unicode code point, whatever the collation of the data
+  source. Under another collation, they MUST order strings as that
+  collation defines.
 ```
 
 :::note
-Code point order is what MongoDB gives by default (binary comparison of UTF-8) and what PostgreSQL gives with the `"C"` collation in a `UTF8` database. Other data sources may need an explicit binary collation. It is not the alphabetical order of a language: `"Zé"` comes before `"Ágata"`.
+Code point order is what MongoDB gives by default (binary comparison of UTF-8) and what PostgreSQL gives with the `"C"` collation in a `UTF8` database. Other data sources may need an explicit binary collation. It is not the alphabetical order of a language: `"Zé"` comes before `"Ágata"`. A condition that needs another comparison names a collation (section 1.3.2).
 :::
 
 :::caution[Strings in JavaScript]
 The JavaScript operators `<` and `>` compare strings by UTF-16 code units, not by code points: `"\u{1F600}" < "�"` is `true`, although U+1F600 is greater than U+FFFD. An implementation in JavaScript compares code points (for example, with `codePointAt`) to follow `ORDER_STRINGS` for characters above U+FFFF.
+:::
+
+### 1.3.2 Text collations
+
+A **collation** is the rule that decides when two strings are equal and which comes first. Every comparison of strings in a filter (`eq`, `ne`, `in`, `nin`, the range operators and `like`) happens under one collation. Analogy: the collation is the referee of a spelling contest; the words are the same, but whether `Ana` and `ana` count as one word depends on which referee is named.
+
+```yaml rule
+code: COLLATION_NAMED
+requirement: MUST
+since: 0.2.0
+text: >
+  Every implementation MUST know the three named collations: `exact`,
+  which compares and orders strings by Unicode code point, the default;
+  `case-insensitive`, which compares and orders the strings after NFC
+  normalization and Unicode full case folding (CaseFolding.txt, statuses
+  C and F), without trimming and without removing accents;
+  `case-accent-insensitive`, which is `case-insensitive` followed by the
+  removal of every nonspacing mark (general category `Mn`) of the NFD
+  form. Under the last two, strings compare and order by the code points
+  of the transformed strings, and the literal characters of a `like`
+  pattern are transformed the same way (`%` and `_` then match the
+  transformed string).
+```
+
+```yaml rule
+code: COLLATION_NATIVE
+requirement: MAY
+since: 0.2.0
+text: >
+  A provider MAY offer other collations, native to its data source, under
+  names of its own that MUST NOT be one of the three named collations
+  (for example `notion`, `mysql:utf8mb4_0900_ai_ci`,
+  `postgres:und-x-icu` or `mongodb:pt/2`). The provider MUST document
+  exactly what each native collation does: which strings it equates,
+  how it orders them and what it does with `like`.
+```
+
+```yaml rule
+code: COLLATION_RESOLVE
+requirement: MUST
+since: 0.2.0
+text: >
+  A condition that compares strings MUST be evaluated under the
+  collation it names; when it names none, under the collation declared
+  for its field by the protocol that uses UnQuery (the `collation`
+  keyword of the CRUD Schema extension); when none is declared, under
+  `exact`. A condition on a path inside an `@elemMatch` operand takes
+  only the collation it names, else `exact`.
+```
+
+```yaml rule
+code: COLLATION_OPERATORS
+requirement: MUST
+since: 0.2.0
+text: >
+  A collation applies to `eq`, `ne`, `in`, `nin`, `gt`, `gte`, `lt`,
+  `lte` and `like`, and changes nothing when the values compared are not
+  strings (a number, `null`, a date). A collation named on any other
+  operator (`exists`, `@all`, `@size`, `@elemMatch`, `@regex`, the
+  geospatial operators) MUST make the filter fail, and so MUST an empty
+  collation name.
+```
+
+```yaml rule
+code: COLLATION_UNSUPPORTED_FAIL
+requirement: MUST
+since: 0.2.0
+text: >
+  An implementation MUST honour the resolved collation of a condition
+  exactly, or fail the filter: a provider whose data source cannot
+  compare strings as a named collation defines MUST fail on a condition
+  under it, as it MUST on a native collation it does not offer
+  (`PROVIDER_EXACT_OR_FAIL`); the failure is reported as unsupported.
+```
+
+:::tip[Example: the default is exact]
+`{ "name": "ana" }` matches the document `{ "name": "ana" }` and not `{ "name": "Ana" }`, `{ "name": "aná" }` or `{ "name": "ana " }`: without a collation named or declared, strings must be the same code points. `{ "name": { "@gt": "Z" } }` does not match `{ "name": "ana" }`, because every lowercase letter comes after `Z` in code point order.
+:::
+
+:::tip[Example: a collation on one condition]
+The three syntaxes name a collation on a condition (sections 2, 3 and 4):
+
+| Syntax | Filter |
+|---|---|
+| JSON | `{ "name": { "@eq": "ana", "@collate": "case-insensitive" } }` |
+| SQL | `name COLLATE 'case-insensitive' = 'ana'` |
+| Query string | `?name=~ana` (the `~` shortcut) or `?name={"@eq":"ana","@collate":"case-insensitive"}` |
+
+Each matches `{ "name": "Ana" }`, `{ "name": "ANA" }` and `{ "name": "ana" }`, and not `{ "name": "aná" }` or `{ "name": "ana " }` (accents and spaces stay). With `case-accent-insensitive` instead, `{ "name": "aná" }` and `{ "name": "ÁNÀ" }` match too, while `{ "name": "øla" }` never matches `ola`: `ø` is a letter of its own, not `o` with a mark. `{ "name": { "@like": "stra%", "@collate": "case-insensitive" } }` matches `"STRASSE"` and `"Straße"` (`ß` folds to `ss`), and the pattern `stra_e` does not match `"Straße"` under that collation, because `_` matches one character of the folded string `strasse`.
+:::
+
+:::tip[Example: a collation declared for the field]
+A protocol can declare the collation of a field, so that every condition on it compares that way without naming anything. In the CRUD API, the Schema extension declares it with the `collation` keyword, for a whole Collection or for one text Field (CRUD Schema section 1.4). With `"collation": "case-insensitive"` declared on `name`, `?name=ana` matches `Ana` and `ANA`; the same request on a Collection without a declared collation matches only `ana`. A condition that names a collation wins over the declared one: `?name={"@eq":"ana","@collate":"exact"}` matches only `ana`, whatever the schema says.
+:::
+
+:::tip[Example: a native collation]
+A Notion data source compares text its own way, which is neither `exact` nor one of the other named collations: it ignores case and trailing spaces. A Notion provider offers that comparison as the native collation `notion` and declares it on every text Field it derives (CRUD Schema `SCHEMA_DERIVE`), so a Client reading the schema learns that `?name=ana` on that Field matches `Ana` and `ana ` too. The same `?name=ana` on a PostgreSQL text column without a declared collation matches `ana` only. On the Notion Field, `?name=~ana` fails as unsupported (`COLLATION_UNSUPPORTED_FAIL`): the provider has no way to compare with Unicode case folding and must not approximate it with Notion's comparison, and `?name={"@eq":"ana","@collate":"exact"}` fails for the same reason. A Client that needs a portable comparison asks for a named collation and accepts the refusal of data sources that cannot give it; one that wants whatever the data source does names nothing.
+:::
+
+:::note[For providers]
+What each data source can honour exactly:
+
+- **MongoDB**: the query `collation` option, applied to the whole query. A provider puts the one collation of the filter's text conditions there (`{ locale: "simple" }` for `exact`), and fails when two text conditions of one filter resolve to different collations. MongoDB's collations are ICU collations by strength; none of them is Unicode case folding (at strength 2, `ａ` equals `a`, which case folding keeps apart), so the named `case-insensitive` and `case-accent-insensitive` are refused, and only `exact` and the native `mongodb:<locale>[/<strength>]` collations are offered.
+- **PostgreSQL**: a collation per comparison. `exact` is `COLLATE "C"`; `case-insensitive` is `casefold(normalize(x, NFC) COLLATE "und-x-icu")` on both sides, compared under `"C"` (PostgreSQL 18, ICU); `case-accent-insensitive` adds `normalize(..., NFD)`, the removal of the `Mn` ranges with `regexp_replace`, and `normalize(..., NFC)`; a native `postgres:<name>` collation is `COLLATE "<name>"` on the stored text, with the equality, order and `LIKE` of that collation.
+- **Notion**: only the native `notion` collation (see the note under `PROVIDER_EXACT_OR_FAIL`).
+:::
+
+:::note[Rationale]
+Case folding, not lowercasing, is the Unicode definition of caseless matching (Unicode Standard, section 3.13), and it is what `casefold` of PostgreSQL 18 and ICU implement, so the two named collations have one exact definition that an in-memory evaluator and a database can both meet. Ordering by the code points of the transformed strings keeps the order of `exact` for strings the collation does not equate, so sorting and range filters agree (CRUD Base `SORTING_SAME_TYPE`). Language-specific orders (`é` next to `e`, `ch` as one letter) vary with the data source and its version; they are native collations, named and documented by each provider.
 :::
 
 ## 1.4 Core operators
@@ -418,7 +529,7 @@ text: >
 | `in` | `@in` | equals one of the values in the operand list; `in [a, b]` is equivalent to `eq a` or `eq b`, so a `null` in the list also matches missing fields (`NULL_EQ`) |
 | `nin` | `@nin` | equals none of the values in the operand list; the exact complement of `in` |
 | `exists` | `@exists` | exists (operand `true`) or does not exist (operand `false`) |
-| `like` | `@like` | is a string matching the operand pattern, where `%` matches any sequence of characters and `_` matches exactly one character, case-sensitive |
+| `like` | `@like` | is a string matching the operand pattern, where `%` matches any sequence of characters and `_` matches exactly one character; compared under the collation of the condition (section 1.3.2), so case-sensitive under `exact` |
 
 ```yaml rule
 code: LIKE_ESCAPE

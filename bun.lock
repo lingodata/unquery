@@ -15,14 +15,14 @@
     },
     "packages/core": {
       "name": "@unquery/core",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "dependencies": {
         "@ecson/core": "^0.2.0",
       },
     },
     "packages/mongodb": {
       "name": "@unquery/mongodb",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "dependencies": {
         "@ecson/bson": "^0.2.0",
         "@ecson/core": "^0.2.0",
@@ -31,7 +31,7 @@
     },
     "packages/postgres": {
       "name": "@unquery/postgres",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "dependencies": {
         "@ecson/core": "^0.2.0",
         "@unquery/core": "workspace:^",

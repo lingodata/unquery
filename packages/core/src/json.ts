@@ -32,7 +32,7 @@ const LIST_OPERATORS: ReadonlySet<string> = new Set(["in", "nin", "all"]);
 const isAt = (key: string): boolean => key.startsWith("@");
 
 // D37: inside an elemMatch operand, paths are relative to the element and may be empty.
-type Build = (path: Path, op: Operator, operand: unknown, ecson?: Codec) => Filter;
+type Build = (path: Path, op: Operator, operand: unknown, ecson?: Codec, collation?: string) => Filter;
 const DOCUMENT: Build = condition;
 const ELEMENT: Build = elementCondition;
 
@@ -70,6 +70,16 @@ function fieldValue(path: Path, value: JsonValue, depth: number, options: ParseO
   return build(path, "eq", decodeOperand(value, options?.ecson), options?.ecson);
 }
 
+/** JSON_COLLATE: the `@collate` member of an operator object names the collation of its operators. */
+const COLLATE = "@collate";
+
+function collationOf(object: JsonObject, path: Path, inherited: string | undefined): string | undefined {
+  if (!Object.hasOwn(object, COLLATE)) return inherited;
+  const name = object[COLLATE];
+  if (typeof name !== "string" || name === "") throw new UnQueryError("JSON_COLLATE", "syntax", "@collate needs a non-empty collation name", path);
+  return name;
+}
+
 // ELEM_MATCH, ELEM_MATCH_FORMS, D37: an operand whose keys all start with "@" holds conditions on the
 // element itself (value form, an operator object; `{}` matches every non-empty array, ELEM_MATCH_EMPTY);
 // otherwise it is a filter with the element as the document. Any other operand fails (ELEM_MATCH_OPERAND).
@@ -81,8 +91,11 @@ function elemMatchOperand(path: Path, operand: unknown, depth: number, options: 
   return parseObject(operand, depth, options, ELEMENT);
 }
 
-function operatorObject(path: Path, object: JsonObject, depth: number, options: ParseOptions | undefined, build: Build): Filter {
-  const keys = Object.keys(object);
+// `inherited`: the `@collate` of an enclosing operator object (through `@not`), JSON_COLLATE.
+function operatorObject(path: Path, object: JsonObject, depth: number, options: ParseOptions | undefined, build: Build, inherited?: string): Filter {
+  const collation = collationOf(object, path, inherited);
+  const keys = Object.keys(object).filter((key) => key !== COLLATE);
+  if (keys.length === 0) throw new UnQueryError("JSON_COLLATE", "syntax", "@collate needs an operator beside it", path);
   const childDepth = keys.length > 1 ? depth + 1 : depth;
   checkDepth(depth);
   return joinAnd(
@@ -91,7 +104,7 @@ function operatorObject(path: Path, object: JsonObject, depth: number, options: 
       if (key === "@not") {
         // `@not` under a field takes a non-empty operator object and negates it.
         if (!isOperatorObject(operand)) throw operatorObjectError("@not under a field needs a non-empty operator object", path);
-        return not(operatorObject(path, operand, childDepth + 1, options, build));
+        return not(operatorObject(path, operand, childDepth + 1, options, build, collation));
       }
       // ELEM_MATCH_FORMS: the value form of @elemMatch holds field operators, never logical ones.
       if (path.length === 0 && Object.hasOwn(LOGICAL, key)) {
@@ -101,9 +114,9 @@ function operatorObject(path: Path, object: JsonObject, depth: number, options: 
       // Checked before the operand is decoded, so an unknown operator is never masked by an operand error.
       if (!OPERATORS.has(op)) throw new UnQueryError("OPS_UNSUPPORTED_FAIL", "unsupported", `unknown operator "${key}"`, path);
       checkDepth(childDepth);
-      if (op === "elemMatch") return build(path, "elemMatch", elemMatchOperand(path, operand, childDepth + 1, options));
+      if (op === "elemMatch") return build(path, "elemMatch", elemMatchOperand(path, operand, childDepth + 1, options), options?.ecson, collation);
       if (LIST_OPERATORS.has(op) && Array.isArray(operand) && operand.length === 0) throw emptyListError(key, path);
-      return build(path, op as Operator, decodeOperand(operand, options?.ecson), options?.ecson);
+      return build(path, op as Operator, decodeOperand(operand, options?.ecson), options?.ecson, collation);
     }),
   );
 }

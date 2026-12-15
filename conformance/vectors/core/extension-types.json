@@ -1,7 +1,7 @@
 {
   "format": 1,
   "spec": "unquery",
-  "specVersion": "0.1.0",
+  "specVersion": "0.2.0",
   "title": "Values of ECSON extension types with the caller's codec (D47)",
   "typeSets": [
     "bson",

@@ -7,7 +7,7 @@ import { Binary, bson, Decimal128, ObjectId, Timestamp } from "@ecson/bson";
 import { createCodec, Rel } from "@ecson/core";
 import { condition, evaluate, parseJsonFilter } from "@unquery/core";
 import type { Filter, JsonValue } from "@unquery/core";
-import { encodeValue, toMongoFilter } from "@unquery/mongodb";
+import { encodeValue, toMongoFilter, toMongoQuery } from "@unquery/mongodb";
 
 const SKIP_MESSAGE = "MongoDB not available (set UNQUERY_MONGODB_URL)";
 const url = process.env.UNQUERY_MONGODB_URL;
@@ -151,6 +151,22 @@ async function run(): Promise<void> {
         const actual = found.map((d: { n: number }) => d.n).sort((x: number, y: number) => x - y);
         const expected = all.filter((doc) => evaluate(filter, doc, { ecson })).map((doc) => doc.n as number).sort((x, y) => x - y);
         assert.deepEqual(actual, expected, JSON.stringify(input));
+      }
+      // D63, COLLATION_NATIVE: a native collation is a query option. `mongodb:en/2` (ICU, strength 2) equates case
+      // differences, which `exact` tells apart; it also equates full-width letters, which Unicode case folding
+      // does not, the reason the named `case-insensitive` is refused (D63).
+      // A collection of their own: the documents above include an exact "ana".
+      const texts = client.db("unquery_test").collection(`collation_${process.pid}_${Date.now()}`);
+      try {
+        await texts.insertMany([{ n: 30, name: "Ana" }, { n: 31, name: "ANA" }, { n: 32, name: "ａｎａ" }, { n: 33, name: "aná" }]);
+        const native = toMongoQuery(parseJsonFilter({ name: { "@eq": "ana", "@collate": "mongodb:en/2" } }, { ecson }), { ecson });
+        const found = await texts.find(EJSON.deserialize(native.filter), { collation: native.collation }).toArray();
+        assert.deepEqual(found.map((d: { n: number }) => d.n).sort(), [30, 31, 32]);
+        const exact = toMongoQuery(parseJsonFilter({ name: "ana" }, { ecson }), { ecson });
+        assert.deepEqual((await texts.find(EJSON.deserialize(exact.filter), { collation: exact.collation }).toArray()).map((d: { n: number }) => d.n), []);
+        assert.deepEqual(exact.collation, { locale: "simple" });
+      } finally {
+        await texts.drop();
       }
     } finally {
       await collection.drop();

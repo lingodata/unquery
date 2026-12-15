@@ -37,17 +37,21 @@ The output is canonical Extended JSON v2, not the driver's "native" filter: numb
 
 ```ts
 function toMongoFilter(filter: Filter, options?: MongoOptions): MongoFilter;
+function toMongoQuery(filter: Filter, options?: MongoOptions): MongoQuery; // { filter, collation }: the filter document and the query's collation option
+function collationOption(name: string, path?: Path): MongoCollation;
+function filterCollation(filter: Filter, declared?: (path: Path) => string | undefined): MongoCollation;
 function encodeOperand(value: unknown, options?: MongoOptions): Ejson;
 function encodeValue(value: unknown, options?: MongoOptions): Ejson;
 function defaultNativeValue(context: NativeContext): Ejson | undefined;
 const supportedOperators: ReadonlySet<Operator>;
-const conformance: { spec: "unquery"; version: "0.1.0"; translator: "mongodb"; level: "Core"; sets: readonly ["Array", "Regex"]; operators: readonly Operator[] };
+const conformance: { spec: "unquery"; version: "0.2.0"; translator: "mongodb"; level: "Core"; sets: readonly ["Array", "Regex"]; operators: readonly Operator[] };
 
 type MongoFilter = Record<string, unknown>; // plain JSON
 type Ejson = null | boolean | string | Ejson[] | { [key: string]: Ejson };
 interface MongoOptions {
   ecson?: Codec; // the parser's and the evaluator's codec (ParseOptions.ecson, MatchOptions.ecson)
   nativeValue?: NativeValue; // native forms of values without a BSON equivalent
+  collation?: (path: Path) => string | undefined; // the declared collation of a field (the CRUD Schema's `collation`)
 }
 type NativeValue = (context: NativeContext) => Ejson | undefined;
 interface NativeContext {
@@ -93,6 +97,14 @@ interface NativeContext {
 const nativeValue: NativeValue = ({ tag, payload }) => (tag === "$rel" && typeof payload === "string" ? payload : undefined);
 toMongoFilter(filter, { ecson, nativeValue });
 ```
+
+## Text collation
+
+MongoDB applies one collation to a whole query, as the `collation` option beside the filter document, so this translator resolves the collation of every text condition of the filter (the one it names, else `options.collation(path)`, else `exact`) and returns the one option they share (`toMongoQuery`, D63):
+
+- `exact` (the default): `{ locale: "simple" }`, MongoDB's binary comparison, whatever the collection's default collation. This is the only collation `toMongoFilter` accepts: a filter document alone cannot carry a collation, so any other resolved collation fails there with `COLLATION_UNSUPPORTED_FAIL`; use `toMongoQuery` and pass its `collation` to `find`, `aggregate`, `updateMany`, `deleteMany`.
+- Native collations, `mongodb:<locale>` and `mongodb:<locale>/<strength>` (`COLLATION_NATIVE`): the MongoDB collation of that ICU locale (`en`, `pt`, `en_US`, `de@collation=phonebook`, as MongoDB accepts them) at that strength (1 to 5; without one, MongoDB's default, 3). Equality, order and `like` (a `$regex`) follow that collation as MongoDB implements it. `mongodb:simple` is `exact`. Example: `{ name: { "@eq": "ana", "@collate": "mongodb:en/2" } }` gives `{ filter: { name: { $eq: "ana" } }, collation: { locale: "en", strength: 2 } }`, which matches `Ana`, `ANA` and `ａｎａ`.
+- Refused (`COLLATION_UNSUPPORTED_FAIL`): the named `case-insensitive` and `case-accent-insensitive`, because no MongoDB collation compares as Unicode case folding does (at strength 2, the full-width `ａ` equals `a`, and compatibility forms are equated too; checked on MongoDB 8); any other data source's name (`notion`, `postgres:...`); and two text conditions of one filter that resolve to different collations (`{ a: { "@eq": "x", "@collate": "mongodb:pt" }, b: "y" }`: `b` is `exact`), since MongoDB runs the query under one. Conditions whose operand holds no string (`n: 5`, `eq null`) take no part. Nothing is approximated: a Client that asks for `~ana` on a MongoDB Collection gets the refusal, not a strength-2 comparison.
 
 ## Known limits
 

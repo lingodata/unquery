@@ -1,6 +1,7 @@
 // In-memory evaluator: the oracle for conformance vectors and translators (D10, D11, D13, D14, D15).
 import type { Codec } from "@ecson/core";
 import type { Path, PathElement } from "./path.ts";
+import { collationKey, DEFAULT_COLLATION, unsupportedCollation } from "./collation.ts";
 import { LIKE_ANY, LIKE_ONE, likeTokens } from "./like.ts";
 import { assertSupported, checkCondition, CORE_OPERATORS, OPERATOR_SETS, type Condition, type Filter, type Operator } from "./model.ts";
 import { extensionView } from "./operand.ts";
@@ -121,6 +122,26 @@ function likeMatches(text: readonly number[], pattern: readonly number[]): boole
 
 const codePoints = (s: string): number[] => Array.from(s, (c) => c.codePointAt(0) as number);
 
+// COLLATION_NAMED on `like` (D61): the literal characters of the pattern go through the collation's key transform,
+// run by run, so a folding that changes the length (`ß` to `ss`) is the same on both sides; `%`, `_` and the
+// escaped characters are tokens, outside the transform.
+function collateTokens(tokens: readonly number[], key: (s: string) => string): number[] {
+  const out: number[] = [];
+  let run: number[] = [];
+  const flush = (): void => {
+    if (run.length > 0) out.push(...codePoints(key(String.fromCodePoint(...run))));
+    run = [];
+  };
+  for (const token of tokens) {
+    if (token === LIKE_ANY || token === LIKE_ONE) {
+      flush();
+      out.push(token);
+    } else run.push(token);
+  }
+  flush();
+  return out;
+}
+
 // D14, REGEX_FLAGS: string operands compile without flags; a RegExp keeps its flags minus d and g. With
 // y, the match starts at the beginning of the string: `lastIndex` goes back to 0 before each test.
 function toRegExp(operand: unknown): (text: string) => boolean {
@@ -142,12 +163,30 @@ function toRegExp(operand: unknown): (text: string) => boolean {
 interface Extensions {
   codec: Codec | undefined;
   view: ValueView;
+  /** COLLATION_RESOLVE: the declared collation of a field, by its path (`MatchOptions.collation`). */
+  collationOf: ((path: Path) => string | undefined) | undefined;
+}
+
+const NAME = "the in-memory evaluator";
+
+// COLLATION_RESOLVE, D61: the condition's collation, else the field's declared one (never inside an elemMatch
+// operand, where the path is relative), else exact. COLLATION_UNSUPPORTED_FAIL: only the named collations are known.
+function collationView(c: Condition, element: boolean, ext: Extensions): ValueView {
+  const name = c.collation ?? (element ? undefined : ext.collationOf?.(c.path)) ?? DEFAULT_COLLATION;
+  const key = collationKey(name);
+  if (key === undefined) throw unsupportedCollation(name, NAME, c.path);
+  if (name === DEFAULT_COLLATION) return ext.view;
+  const base = ext.view;
+  return (value) => {
+    const seen = base(value);
+    return typeof seen === "string" ? key(seen) : seen;
+  };
 }
 
 function compileCondition(c: Condition, element: boolean, ext: Extensions): Matcher {
   if (!element) checkCondition(c, ext.codec);
   const { path, op, operand } = c;
-  const view = ext.view;
+  const view = collationView(c, element, ext);
   const on = (test: (list: unknown[]) => boolean): Matcher => (doc) => test(candidates(doc, path, element));
   const any = (predicate: Predicate): Matcher => on((list) => list.some((v) => candidateMatches(v, predicate)));
   // NULL_RANGE, NO_COERCION: values of another type (null included) are not comparable and never match.
@@ -181,8 +220,8 @@ function compileCondition(c: Condition, element: boolean, ext: Extensions): Matc
       // NULL_EXISTS, D11: present means some candidate is not MISSING (null counts as present).
       return operand === true ? on((list) => list.some((v) => v !== MISSING)) : on((list) => !list.some((v) => v !== MISSING));
     case "like": {
-      const pattern = likeTokens(operand as string) as number[];
-      return any((x) => typeof x === "string" && likeMatches(codePoints(x), pattern));
+      const pattern = collateTokens(likeTokens(operand as string) as number[], (s) => view(s) as string);
+      return any((x) => typeof x === "string" && likeMatches(codePoints(view(x) as string), pattern));
     }
     case "regex": {
       const test = toRegExp(operand);
@@ -241,6 +280,13 @@ export interface MatchOptions {
    * type set only. Without it, the default `@ecson/core` codec applies (References and Error, D49).
    */
   ecson?: Codec;
+  /**
+   * COLLATION_RESOLVE (D61): the declared collation of the field at `path` (the CRUD Schema's `collation`), for the
+   * conditions that name none; `undefined` means `exact`. Not asked for the conditions inside an `elemMatch` operand,
+   * whose paths are relative to the element. A name other than the three named collations fails
+   * (COLLATION_UNSUPPORTED_FAIL): the evaluator honours no native collation.
+   */
+  collation?: (path: Path) => string | undefined;
 }
 
 /** Compiles `filter` once (support check, like/regex compilation) into a document predicate. */
@@ -248,7 +294,7 @@ export function createMatcher(filter: Filter, options?: MatchOptions): (doc: unk
   assertBuiltinDepth(filter); // M2: iterative, before the recursive walks below
   assertSupported(filter, evaluatorOperators, "the in-memory evaluator");
   const codec = options?.ecson;
-  return compile(filter, false, { codec, view: extensionView(codec) });
+  return compile(filter, false, { codec, view: extensionView(codec), collationOf: options?.collation });
 }
 
 /** Evaluates `filter` against one document. */

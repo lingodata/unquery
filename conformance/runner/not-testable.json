@@ -18,6 +18,7 @@
     "REGEX_PROVIDER_PASSTHROUGH": "a requirement on providers (the evaluator uses ECMAScript, REGEX_DIALECT); met by the MongoDB and PostgreSQL translators (conformance/vectors/mongodb, D50; conformance/vectors/postgres, D54)",
     "REGEX_UNSUPPORTED_FAIL": "a requirement on providers (the evaluator supports every flag, REGEX_FLAGS); met by the MongoDB and PostgreSQL translators (conformance/vectors/mongodb, D50; conformance/vectors/postgres, D54)",
     "SEC_BOUND_PARAMETERS": "a requirement on providers that build queries; met by the MongoDB and PostgreSQL translators (conformance/vectors/mongodb, D50; conformance/vectors/postgres, D54)",
-    "SEC_QUOTE_FIELDS": "a requirement on providers that build queries; met by the MongoDB and PostgreSQL translators (conformance/vectors/mongodb, D50; conformance/vectors/postgres, D54)"
+    "SEC_QUOTE_FIELDS": "a requirement on providers that build queries; met by the MongoDB and PostgreSQL translators (conformance/vectors/mongodb, D50; conformance/vectors/postgres, D54)",
+    "COLLATION_NATIVE": "a MAY for providers: the core offers no native collation (the evaluator knows the three named ones, D61); met by the MongoDB (`mongodb:<locale>[/<strength>]`, D63) and PostgreSQL (`postgres:<name>`, D62) translators (conformance/vectors/mongodb, conformance/vectors/postgres); the parsers keep any name (vectors in parse-json, parse-sql)"
   }
 }

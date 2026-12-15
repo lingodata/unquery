@@ -85,10 +85,28 @@ text: >
   A query string value MUST be interpreted as the first of the following
   that parses successfully: (1) a JSON text (RFC 8259); (2) a SQL syntax
   predicate tail, that is, the `tail` rule of section 3.1 with the key as
-  the field; (3) otherwise, a string literal. Forms (1) and (3) are
+  the field, optionally preceded by the `COLLATE` clause of a predicate
+  (`SQL_COLLATE`); (3) otherwise, a string literal. Forms (1) and (3) are
   conditions with the `eq` operator, unless the JSON text is an operator
   object (section 2).
 ```
+
+```yaml rule
+code: QS_COLLATE_SHORTCUT
+requirement: MUST
+since: 0.2.0
+text: >
+  A value starting with `~` MUST be interpreted as the rest of the value
+  (by `QS_VALUE_ORDER`) with the collation `case-insensitive` on every
+  condition it gives. When the rest of the value already names a
+  collation, or gives a condition that takes none (`COLLATION_OPERATORS`),
+  the filter MUST fail. A string literal that starts with `~` is written
+  as a quoted JSON string.
+```
+
+:::tip[Example]
+`?name=~ana` is `eq(name, "ana")` under `case-insensitive`, so it matches `Ana` and `ANA`; `?name=~LIKE 'a%'` and `?name=~IN ('ana', 'bia')` put the collation on the tail's conditions; `?name=~{"@ne":"ana"}` on the operator object's. `?name="~ana"` is the string `~ana`, compared exactly. The long forms, `?name={"@eq":"ana","@collate":"case-accent-insensitive"}` and `?name=COLLATE 'case-accent-insensitive' = 'ana'`, name any collation; `?name=~COLLATE 'exact' = 'ana'` fails, as does `?tags=~{"@size":2}`. On a data source that cannot compare with Unicode case folding, `?name=~ana` fails as unsupported (`COLLATION_UNSUPPORTED_FAIL`): the shortcut asks for that collation, never for "whatever the data source does".
+:::
 
 ```yaml rule
 code: QS_VALUE_COMMITTED
@@ -118,13 +136,15 @@ Falling back to a string literal would turn a mistyped condition into an equalit
 | `?address.city=Recife` | `eq(address.city, "Recife")` |
 | `?Customer%20name=Ana` | `eq("Customer name", "Ana")` |
 | `?%22Total.value%22=%3E10` | `gt("Total.value", 10)` |
+| `?name=~ana` | `eq(name, "ana")` under `case-insensitive` (`QS_COLLATE_SHORTCUT`) |
+| `?name=COLLATE 'notion' = 'ana'` | `eq(name, "ana")` under the native collation `notion` |
 
 :::note[Percent-encoding]
 `@` and `$` are allowed in query strings by RFC 3986, as are field names made of letters, digits, `_`, `-` and `.`. Characters such as spaces, `"`, `[`, `]`, `{` and `}` are not, so clients MUST percent-encode keys and values as required by [RFC 3986](https://www.rfc-editor.org/rfc/rfc3986): `?total={"@gte":100}` is sent as `?total=%7B%22@gte%22:100%7D`, `?Customer name=Ana` as `?Customer%20name=Ana`, and `?"Total.value"=>10` as `?%22Total.value%22=%3E10`.
 :::
 
 :::caution[Typed values from strings]
-Because JSON is tried first, `?zip=12345` is the number `12345`, while `?zip=01234` is the string `"01234"`. Under `NO_COERCION`, the number does not match a string stored as `"12345"`. Clients SHOULD quote values that must be strings and look like JSON scalars (numbers, `true`, `false`, `null`): `?zip="12345"`, `?name="null"`.
+Because JSON is tried first, `?zip=12345` is the number `12345`, while `?zip=01234` is the string `"01234"`. Under `NO_COERCION`, the number does not match a string stored as `"12345"`. Clients SHOULD quote values that must be strings and look like JSON scalars (numbers, `true`, `false`, `null`), start with `~` (`QS_COLLATE_SHORTCUT`) or parse as a SQL tail: `?zip="12345"`, `?name="null"`, `?nick="~ana"`.
 :::
 
 :::note[Rationale]

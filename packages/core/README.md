@@ -35,6 +35,7 @@ toModelJson(b); // JSON form of the model (D06)
 - Evaluation: `evaluate(filter, document, options?)`, `createMatcher(filter, options?)` (`options.ecson`: the codec for extension types, see "Extension types in the evaluator"), `candidates`, `evaluatorOperators`, `typeOf`, `valuesEqual`, `compareValues` and `MISSING`.
 - Security: `checkLimits(filter, limits)`, `assertReadable(filter, canRead)` and `assertBuiltinDepth(filter)` (iteratively checks the built-in ceiling of 256 levels, D20; `createMatcher`, `evaluate` and `toModelJson` call it before walking the filter, so a hand-built filter with 200,000 levels fails with `SEC_LIMITS_FAIL` instead of overflowing the stack); the same options apply to the parsers (see below).
 - Model in JSON: `toModelJson(filter, codec?)` and `fromModelJson(json, codec?)`. Condition: `{ path: ["a", "b"], op: "gt", operand: <ECSON tree> }`; logical nodes: `{ and: [...] }`, `{ or: [...] }`, `{ nor: [...] }` and `{ not: {...} }`. `fromModelJson` rebuilds the filter through the constructors, so an invalid model fails like a parsed input. `toModelJson` fails with `JSON_OPERANDS_IN_MODEL` if an operand is outside the ECSON model, also with a caller's `codec` (the types and classes registered in it count as part of the model).
+- Collations (section 1.3.2 of the spec, see "Text collation" below): `NAMED_COLLATIONS`, `DEFAULT_COLLATION`, `isNamedCollation`, `collationKey(name)` (the key transform of a named collation, `undefined` for any other name), `foldCase`, `stripMarks`, `COLLATION_OPERATORS`, `withCollation(filter, name)` and `unsupportedCollation(name, implementation, path?)` (the `COLLATION_UNSUPPORTED_FAIL` error a provider throws).
 - Declaration: `conformance`.
 
 ## Errors
@@ -55,6 +56,30 @@ Options accepted by the three parsers (and by `checkLimits` and `assertReadable`
 - `canRead(path)`: returns `true` for the fields the client may read; any other result forbids the field (fails closed) and the parser fails with `SEC_HIDDEN_FIELDS`.
 
 An exceeded limit fails with `SEC_LIMITS_FAIL`; the filter is never truncated or simplified. Independently of `limits`, there is a built-in ceiling of 256 nesting levels during parsing, which protects the stack against hostile input. A limit that is not a non-negative integer throws `TypeError`.
+
+## Text collation
+
+Every comparison of strings (`eq`, `ne`, `in`, `nin`, `gt`, `gte`, `lt`, `lte`, `like`) runs under a **collation**, the rule that says when two strings are equal and which comes first (spec section 1.3.2). This package knows the three named collations and honours them exactly in the evaluator; it offers no native collation.
+
+- `exact` (the default): the same code points, ordered by code point. `{ name: "ana" }` matches `"ana"` only, not `"Ana"`, `"aná"` or `"ana "`.
+- `case-insensitive`: NFC normalization, then Unicode full case folding (`foldCase`): `"Straße"` equals `"STRASSE"`, `"ς"` equals `"Σ"`, `"İstanbul"` does not equal `"istanbul"` (`İ` folds to `i` plus a combining dot), nothing is trimmed, accents stay. Order is by the code points of the folded strings, so `"Zé"` comes after `"ana"` (under `exact` it comes before: `Z` is U+005A).
+- `case-accent-insensitive`: `case-insensitive`, then every nonspacing mark removed (`stripMarks`: NFD, strip `Mn`, NFC): `"Ângela"` equals `"angela"`, `"Coração"` matches `"%cao"`; `"ø"` and `"ł"` are letters of their own, not `o` and `l` with marks.
+
+How a condition gets its collation (`COLLATION_RESOLVE`): the one it names, else the one declared for its field, else `exact`.
+
+```ts
+parseJsonFilter({ name: { "@eq": "ana", "@collate": "case-insensitive" } }); // JSON syntax
+parseSqlFilter("name COLLATE 'case-insensitive' = 'ana'"); // SQL syntax
+parseQueryString("name=~ana"); // query string: the ~ shortcut, the same condition
+parseQueryString("name={\"@eq\":\"ana\",\"@collate\":\"case-accent-insensitive\"}"); // or the long forms
+condition(["name"], "eq", "ana", undefined, "case-insensitive"); // the model: Condition.collation
+// The declared collation of a field (the CRUD Schema's `collation` keyword), asked by path:
+evaluate(parseJsonFilter({ name: "ANA" }), { name: "ana" }, { collation: (path) => (path[0] === "name" ? "case-insensitive" : undefined) }); // true
+```
+
+`like` under a collation transforms the literal characters of the pattern too, so `stra%` matches `"Straße"` under `case-insensitive`, and `_` matches one character of the folded text (`stra_e` does not match `"Straße"`: the folded text is `strasse`). A collation changes nothing for values that are not strings. A collation on `exists`, `size`, `all`, `elemMatch` or `regex`, or an empty name, fails with `COLLATION_OPERATORS`; `@collate` alone, or not a string, fails with `JSON_COLLATE`; `~` before a value that already names a collation fails with `QS_COLLATE_SHORTCUT` (a literal `~` is written as a quoted JSON string, `?name="~x"`).
+
+The evaluator fails with `COLLATION_UNSUPPORTED_FAIL` (category `unsupported`) on any other name: a native collation such as `notion` or `mongodb:pt/2` belongs to a provider, which documents it and refuses what it cannot honour (`@unquery/mongodb`, `@unquery/postgres`). Inside an `@elemMatch` operand, where paths are relative to the element, only the collation a condition names applies (the `collation` resolver is not asked). `foldCase` is the full folding of CaseFolding.txt (statuses C and F), built on the runtime's case mappings; the Unicode version is the runtime's (Node 24: Unicode 17; PostgreSQL 18 with ICU: Unicode 16), so a letter added to Unicode after the older version may fold differently in the two.
 
 ## Typed operands (ECSON)
 
@@ -95,9 +120,9 @@ A value of an extension type known to the codec (without a codec, of the Referen
 `conformance` declares what this package fulfills (D23):
 
 ```ts
-{ spec: "unquery", version: "0.1.0", level: "Core", sets: ["Array", "Regex"] }
+{ spec: "unquery", version: "0.2.0", level: "Core", sets: ["Array", "Regex"] }
 ```
 
-Level **Core** plus the operator sets **Array** (`@all`, `@size`, `@elemMatch`) and **Regex** (`@regex`, interpreted as ECMAScript, `REGEX_DIALECT`; the `d` and `g` flags are ignored and `y` anchors the match to the start of the string, `REGEX_FLAGS`). The **Geospatial** set is not supported: the operands of `@geoWithin`, `@geoIntersects` and `@near` are validated as GeoJSON (`GEO_GEOJSON`; an empty geometry fails with `GEO_GEOJSON_EMPTY`), but the evaluator fails with `OPS_UNSUPPORTED_FAIL` when evaluating them, and `assertSupported` does the same for any consumer with its own list of operators.
+Version 0.2.0 of the spec, with the text collations of section 1.3.2 (the three named collations in the evaluator; native collations are a provider's). Level **Core** plus the operator sets **Array** (`@all`, `@size`, `@elemMatch`) and **Regex** (`@regex`, interpreted as ECMAScript, `REGEX_DIALECT`; the `d` and `g` flags are ignored and `y` anchors the match to the start of the string, `REGEX_FLAGS`). The **Geospatial** set is not supported: the operands of `@geoWithin`, `@geoIntersects` and `@near` are validated as GeoJSON (`GEO_GEOJSON`; an empty geometry fails with `GEO_GEOJSON_EMPTY`), but the evaluator fails with `OPS_UNSUPPORTED_FAIL` when evaluating them, and `assertSupported` does the same for any consumer with its own list of operators.
 
 The conformance vectors are in `conformance/vectors/core/`, and the coverage table by rule in `conformance/COVERAGE.md`. Run `npm run test:node` at the root to execute them together with the unit tests.

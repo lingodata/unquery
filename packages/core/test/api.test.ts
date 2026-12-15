@@ -3,7 +3,7 @@ import { test } from "node:test";
 import * as core from "@unquery/core";
 
 test("conformance declaration (D23)", () => {
-  assert.deepEqual(core.conformance, { spec: "unquery", version: "0.1.0", level: "Core", sets: ["Array", "Regex"] });
+  assert.deepEqual(core.conformance, { spec: "unquery", version: "0.2.0", level: "Core", sets: ["Array", "Regex"] });
   assert.ok(Object.isFrozen(core.conformance));
 });
 
@@ -15,7 +15,8 @@ test("public API surface (runtime values)", () => {
       "assertSupported", "checkCondition", "forEachCondition", "typeOf", "valuesEqual", "compareValues", "MISSING", "candidates", "evaluate",
       "createMatcher", "evaluatorOperators", "parseJsonFilter", "parseSqlFilter", "parseQueryString", "checkLimits",
       "assertReadable", "assertBuiltinDepth", "toModelJson", "fromModelJson", "conformance", "elementCondition", "likeTokens", "LIKE_ANY",
-      "LIKE_ONE", "parseDecimal", "compareDecimals",
+      "LIKE_ONE", "parseDecimal", "compareDecimals", "withCollation", "collationKey", "COLLATION_OPERATORS", "DEFAULT_COLLATION", "foldCase",
+      "isNamedCollation", "NAMED_COLLATIONS", "stripMarks", "unsupportedCollation",
     ].sort(),
   );
 });

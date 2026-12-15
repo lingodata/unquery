@@ -53,6 +53,7 @@ const { rows } = await client.query(`SELECT * FROM orders WHERE ${text}`, params
 - `ecson?: Codec`: the codec the operands were decoded with, the one given to the parser and to the evaluator (`ParseOptions.ecson`, `MatchOptions.ecson`). A value of the caller's extension types compares as its ECSON tree, as in the evaluator (a `Decimal128` of `@ecson/bson` is a decimal). Default: the `@ecson/core` codec.
 - `nativeValue?: (context) => JsonValue | undefined`: the stored form of a typed value inside `json` columns, for example a reference: `({ tag, payload }) => tag === "$rel" ? { $rel: payload } : undefined`. The context has `tag`, `payload` (the ECSON tree's value), `value` (the host value) and `encode(nested)` (the stored form of a nested value, or `undefined`). Returning `undefined` means the caller never stores such a value there.
 - `escapeName?: (name) => string`: the stored name of a member inside `json` columns, applied to path segments and to operand member names. Default: ECSON's escape, one more `$` before a name that starts with `$` (`$a` is stored as `$$a`).
+- `collation?: (path) => string | undefined`: the declared collation of a field (the CRUD Schema's `collation` keyword), for the conditions that name none; see "Text collation".
 
 `FieldMapping`:
 
@@ -85,11 +86,23 @@ A column holds exactly one model type, so every query selects exactly the rows t
 - An operand of another model type than the column's matches nothing (`FALSE`) and its complement everything (`TRUE`): `5` on a `bigint` column, `"5"` on a `number` column, a `Date` on an `instant` column. Never a refusal, never a cast.
 - Numbers compare as `float8`, exactly, whatever the column's number type (`int4 = float8` compares in `float8`; a `float4` holding `Math.fround(0.1)` equals only that number). `-0` equals `0` and `NaN` equals `NaN`, as in PostgreSQL; ranges exclude `NaN`, which PostgreSQL orders above every number.
 - Decimals compare by value (`1.0` equals `1.00`); ranges exclude `NaN`.
-- Strings compare in code point order whatever the database collation (`COLLATE "C"`, UTF-8 byte order). `like` is `COLLATE "C" LIKE ... ESCAPE '\'` (`LIKE_ESCAPE`); `like` and `regex` apply to `string` columns only (`FALSE` on others).
+- Strings compare in code point order whatever the database collation (`COLLATE "C"`, UTF-8 byte order) under the default `exact` collation; `like` is `COLLATE "C" LIKE ... ESCAPE '\'` (`LIKE_ESCAPE`); `like` and `regex` apply to `string` columns only (`FALSE` on others). Other collations: see "Text collation".
 - `regex` passes the pattern unchanged, in PostgreSQL's dialect (POSIX ARE, `REGEX_DIALECT`): flag `i` is `~*`, `d` and `g` are ignored, `m`, `s`, `u`, `v` and `y` fail with `REGEX_UNSUPPORTED_FAIL`, as does a pattern with U+0000.
 - Values of the column's type that the column cannot hold match nothing, and ranges over them compare with an exact bound: a `bigint` outside int64 (`lt 2n ** 63n` is every non-`NULL` row), a date before 4714-11-24 BC (PostgreSQL's lowest), a Temporal value finer than microseconds (`gt 12:00:00.0000001` is `> 12:00:00`), a string with U+0000 or a lone surrogate (`gt "a\0b"` is `>= "a\u0001"`). A Temporal value with a calendar annotation never equals a stored (ISO) value.
 - `bytes` equal only `Uint8Array` values (the evaluator compares bytes of the same class).
 - Every expression is two-valued: `COALESCE(..., false)`, `IS NULL`, `EXISTS`. `ne`, `nin`, `not` and `nor` are `NOT` of the exact positive form (`NULL_NE`).
+
+## Text collation
+
+Every string comparison runs under the collation of its condition (the one it names, else `options.collation(path)`, else `exact`), applied per comparison, on `string` columns, array columns and strings inside `json` columns (D62):
+
+- `exact` (the default): `COLLATE "C"` on the stored text, the operand bound as it is, as before collations existed: `"name" COLLATE "C" = $1::text`.
+- `case-insensitive`: both sides become `casefold(normalize(x, NFC) COLLATE "und-x-icu") COLLATE "C"`: NFC, then the full case folding of ICU (`casefold`, PostgreSQL 18), compared by code point. Checked against the evaluator's `foldCase` on every code point (PGlite, PostgreSQL 18.7, ICU with Unicode 16): the only differences are letters that Unicode 17 added, which the database's ICU does not know yet.
+- `case-accent-insensitive`: the folded text in NFD, every nonspacing mark removed with `regexp_replace(..., $n, '', 'g')`, where `$n` is a bound bracket expression of the `Mn` ranges (`packages/postgres/src/marks.ts`, generated from the runtime's Unicode data by `bun run marks`), then NFC, compared under `"C"`.
+- Native collations, `postgres:<name>` (`COLLATION_NATIVE`): `COLLATE "<name>"` on the stored text (`postgres:und-x-icu`, `postgres:en-US-x-icu`, `postgres:C`), with the equality, order and `LIKE` of that PostgreSQL collation; a nondeterministic one needs PostgreSQL 18 for `LIKE`. The name is quoted as an identifier; the collation must exist in the database.
+- Refused (`COLLATION_UNSUPPORTED_FAIL`): any other name (`notion`, `mongodb:pt`), and, under a named collation, an array or object operand holding strings on a `json` path (jsonb equality cannot compare transformed texts member by member; a string operand, a range and `like` are fine, and array columns compare element by element).
+
+`like` transforms the pattern with the same expression, so `%`, `_` and the escapes stay and the literal characters fold: `stra%` matches `Straße` under `case-insensitive`. A non-string operand on a string column still matches nothing, whatever the collation. Requirements: PostgreSQL 18 (`casefold`) built with ICU (the `und-x-icu` collation; the official images have it). The test `collation.test.ts` fixes the SQL shapes, and `pglite.test.ts` runs 417 collated filters over a corpus of 60 strings (case, folding, marks, ligatures, Cherokee, Hangul, patterns) in a text column and a json column, each compared with the evaluator.
 
 ## `json` columns: the storage contract
 

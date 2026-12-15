@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { condition, elementCondition, evaluate, nor, not, or, and, parseJsonFilter, typeOf, UnQueryError } from "@unquery/core";
+import { condition, elementCondition, evaluate, nor, not, or, and, parseJsonFilter, toModelJson, typeOf, UnQueryError } from "@unquery/core";
 import type { Filter, JsonValue, Path } from "@unquery/core";
 import { fromDescription } from "../../../conformance/runner/describe.ts";
 import { repoRoot, type VectorFile } from "../../../conformance/runner/vectors.ts";
@@ -369,6 +369,47 @@ export function registerDifferentialTests(db: Db, label: string): void {
     }
     console.log(`cross product on ${label}: ${filters.length} filters (${refused} refused) x ${docs.length} documents, ${checks} checks`);
     assert.deepEqual(failures.slice(0, 20), []);
+  });
+
+  // ---- COLLATION_NAMED (D62): a corpus of strings the named collations tell apart or equate, in a text column and
+  // in a json column, every filter compared with the evaluator.
+  test("named collations select the rows the evaluator selects, in text and json columns", async () => {
+    const corpus = [
+      "Ana", "ana", "ANA", "Ana ", " Ana", "Aná", "aná", "ANÁ", "Äna", "ana\u0301", "A\u0308na", "Straße", "STRASSE", "strasse",
+      "\u1E9Erasse", "İstanbul", "istanbul", "Istanbul", "ıstanbul", "i\u0307stanbul", "ﬁle", "FILE", "file", "Ωmega", "\u2126mega", "ωmega",
+      "Σ", "ς", "σ", "ϑ", "θ", "K", "\u212A", "k", "Ängström", "angstrom", "ÅNGSTRÖM", "ø", "o", "ł", "l", "ắ", "a", "\uAB70", "\u13A0",
+      "Coração", "coracao", "CORAÇÃO", "50%", "50_", "a\\b", "", "z", "Zé", "ágata", "ágata ", "\u{10000}", "\u{1F600}", "한", "한글",
+    ];
+    await db.exec("CREATE TEMP TABLE coll (id int PRIMARY KEY, s text, doc jsonb)");
+    for (const [i, s] of corpus.entries()) await db.query("INSERT INTO coll (id, s, doc) VALUES ($1, $2, $3::jsonb)", [i, s, JSON.stringify({ s })]);
+    const operands = ["ana", "Ana ", "aná", "ANÁ", "strasse", "ẞrasse", "istanbul", "İstanbul", "file", "ωmega", "σ", "k", "angstrom", "o", "a", "\u13A0", "coracao", "50%", "zé", "", "Z"];
+    const ops = ["eq", "ne", "gt", "gte", "lt", "lte"] as const;
+    const patterns = ["ana%", "%NA", "_na", "stra_e", "stra__e", "%ÇÃO", "50\\%", "%", "_", "a\\\\b", "I%"];
+    const filters: Filter[] = [];
+    for (const collation of ["exact", "case-insensitive", "case-accent-insensitive"]) {
+      for (const v of operands) for (const op of ops) filters.push(condition(["s"], op, v, undefined, collation));
+      for (const v of patterns) filters.push(condition(["s"], "like", v, undefined, collation));
+      filters.push(condition(["s"], "in", ["ana", "ÁNA", "zé"], undefined, collation));
+      filters.push(condition(["s"], "nin", ["ana", "ÁNA", "zé"], undefined, collation));
+    }
+    const docs = corpus.map((s) => ({ s }));
+    const failures: string[] = [];
+    let ran = 0;
+    for (const filter of filters) {
+      const expected = new Map(docs.map((doc, i) => [i, evaluate(filter, doc)]));
+      const column = toPostgresWhere(filter, { fields: { s: { column: "s", type: "string", nullAs: "missing" } } });
+      const columnRows = await db.query<{ id: number; m: boolean }>(`SELECT id, (${column.text}) AS m FROM coll ORDER BY id`, column.params);
+      const json = await run("coll", filter);
+      for (const [i, want] of expected) {
+        const got = columnRows.rows[i]?.m;
+        if (got !== want) failures.push(`${JSON.stringify(toModelJson(filter))} on ${JSON.stringify(corpus[i])}: text column ${String(got)}, evaluator ${String(want)}`);
+        if (json.get(i) !== want) failures.push(`${JSON.stringify(toModelJson(filter))} on ${JSON.stringify(corpus[i])}: json column ${String(json.get(i))}, evaluator ${String(want)}`);
+      }
+      ran++;
+    }
+    console.log(`collations on ${label}: ${ran} filters over ${corpus.length} strings`);
+    assert.deepEqual(failures.slice(0, 20), []);
+    assert.equal(failures.length, 0);
   });
 
   test("a json column holds the value of its field; nullAs says what SQL NULL is", async () => {

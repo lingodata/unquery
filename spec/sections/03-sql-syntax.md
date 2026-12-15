@@ -63,7 +63,7 @@ or-expr      = and-expr *( "OR" and-expr )
 and-expr     = not-expr *( "AND" not-expr )
 not-expr     = "NOT" not-expr / primary
 primary      = "(" filter ")" / predicate
-predicate    = field tail
+predicate    = field [ "COLLATE" string ] tail
 tail         = comp-op literal
              / [ "NOT" ] "IN" "(" literal *( "," literal ) ")"
              / [ "NOT" ] "BETWEEN" literal "AND" literal
@@ -80,6 +80,21 @@ non-ascii    = %x80-D7FF / %xE000-10FFFF   ; Unicode scalar values, encoded as U
 ws           = 1*( WSP / CR / LF )
 ```
 
+```yaml rule
+code: SQL_COLLATE
+requirement: MUST
+since: 0.2.0
+text: >
+  `COLLATE` followed by a string, between the field and its tail, MUST
+  name the collation (section 1.3.2) of every condition the tail gives
+  (both conditions of `BETWEEN`); the string MUST NOT be empty. `COLLATE`
+  is a keyword: as a field name it MUST be quoted.
+```
+
+:::tip[Example]
+`name COLLATE 'case-insensitive' = 'ana'`, `name COLLATE 'case-accent-insensitive' LIKE 'ana%'`, `city COLLATE 'notion' IN ('Recife', 'Olinda')`. The collation name is a string literal in single quotes, like every literal of this syntax, not a quoted identifier as in SQL databases: `name COLLATE "C" = 'x'` is invalid.
+:::
+
 ## 3.2 Mapping to the filter model
 
 | SQL syntax | Filter model |
@@ -91,6 +106,7 @@ ws           = 1*( WSP / CR / LF )
 | `f NOT BETWEEN a AND b` | `not` of the above |
 | `f LIKE p`, `f NOT LIKE p` | `like`, `not` of `like` |
 | `f IS NULL`, `f IS NOT NULL` | `eq null`, `ne null` |
+| `f COLLATE 'c' <tail>` | the conditions of the tail, each with the collation `c` |
 | `f = NULL`, `f != NULL`, `f <> NULL` | `eq null`, `ne null` |
 | `f > NULL` and other ranges with `NULL` | invalid (`ORDER_TYPES`) |
 | `AND`, `OR`, `NOT` | `and`, `or`, `not` |

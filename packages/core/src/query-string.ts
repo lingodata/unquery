@@ -1,7 +1,7 @@
 // Query string mapping (spec section 4, D19).
 import { UnQueryError } from "./errors.ts";
 import { parseFieldValue, parseJsonFilter, parseJsonText, type JsonValue } from "./json.ts";
-import { and, type Filter } from "./model.ts";
+import { and, withCollation, type Filter } from "./model.ts";
 import { finalizeFilter, type ParseOptions } from "./options.ts";
 import { parsePath, type Path, type PathElement } from "./path.ts";
 import { parseSqlFilter, parseSqlTail } from "./sql.ts";
@@ -50,8 +50,27 @@ function keyPath(key: string): PathElement[] {
   }
 }
 
+/** QS_COLLATE_SHORTCUT: the value prefix that means `case-insensitive`, parallel to the `>10` SQL tail. */
+const SHORTCUT = "~";
+const SHORTCUT_COLLATION = "case-insensitive";
+
 /** QS_VALUE_ORDER, D19: JSON first (and then it fails on any error, S08), then SQL tail (S12), then string literal. */
 function parseValue(path: Path, text: string, options: ParseOptions): Filter {
+  // QS_COLLATE_SHORTCUT, D61: `~` before the value puts `case-insensitive` on the conditions the rest of the value
+  // gives; a value that names a collation itself (an operator object with @collate, a COLLATE clause) fails inside.
+  if (text.startsWith(SHORTCUT)) {
+    const filter = parseForm(path, text.slice(SHORTCUT.length), options);
+    try {
+      return withCollation(filter, SHORTCUT_COLLATION, options.ecson);
+    } catch (error) {
+      if (error instanceof UnQueryError && error.code === "COLLATION_OPERATORS") throw new UnQueryError("QS_COLLATE_SHORTCUT", "syntax", `~ cannot apply case-insensitive: ${error.message}`, path);
+      throw error;
+    }
+  }
+  return parseForm(path, text, options);
+}
+
+function parseForm(path: Path, text: string, options: ParseOptions): Filter {
   const json = tryJson(text);
   if (json !== undefined) return parseFieldValue(path, json.value, options);
   try {

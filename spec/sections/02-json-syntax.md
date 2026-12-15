@@ -53,6 +53,23 @@ text: >
 ```
 
 ```yaml rule
+code: JSON_COLLATE
+requirement: MUST
+since: 0.2.0
+text: >
+  In an operator object, the key `@collate` MUST be interpreted as the
+  collation (section 1.3.2) of every operator of that object, including
+  those inside its `@not`, unless the inner operator object has its own
+  `@collate`. Its value MUST be a non-empty string; an operator object
+  with `@collate` and no operator, or an `@collate` with another value,
+  MUST make the filter fail.
+```
+
+:::tip[Example]
+`{ "name": { "@eq": "ana", "@collate": "case-insensitive" } }` compares without regard to case; `{ "name": { "@gte": "a", "@lt": "m", "@collate": "case-accent-insensitive" } }` puts the collation on both range conditions. `@collate` is not an operator: `{ "name": { "@collate": "exact" } }` fails. An `@collate` beside `@exists`, `@size`, `@elemMatch` or `@regex` fails too (`COLLATION_OPERATORS`); inside an `@elemMatch` operand, the conditions on the element may name one, as any condition.
+:::
+
+```yaml rule
 code: JSON_IMPLICIT_EQ
 requirement: MUST
 text: >

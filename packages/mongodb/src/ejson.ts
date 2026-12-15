@@ -1,3 +1,4 @@
+import type { Path } from "@unquery/core";
 import { bson } from "@ecson/bson";
 import { createCodec, decode, isTypedValue, type Codec, type JsonValue } from "@ecson/core";
 import { typeOf, UnQueryError } from "@unquery/core";
@@ -36,6 +37,11 @@ export interface MongoOptions {
   ecson?: Codec;
   /** Native form of values without a BSON equivalent (D51); see {@link NativeValue}. */
   nativeValue?: NativeValue;
+  /**
+   * COLLATION_RESOLVE (D63): the declared collation of the field at `path` (the CRUD Schema's `collation`), for the
+   * conditions that name none; `undefined` means `exact`. Not asked inside an `elemMatch` operand (relative paths).
+   */
+  collation?: (path: Path) => string | undefined;
 }
 
 const INT32_MIN = -(2 ** 31);

@@ -224,7 +224,7 @@ test("supportedOperators and conformance", () => {
     ["all", "elemMatch", "eq", "exists", "gt", "gte", "in", "like", "lt", "lte", "ne", "nin", "regex", "size"].sort(),
   );
   assert.equal(conformance.spec, "unquery");
-  assert.equal(conformance.version, "0.1.0");
+  assert.equal(conformance.version, "0.2.0");
   assert.equal(conformance.translator, "mongodb");
   assert.equal(conformance.level, "Core");
   assert.deepEqual(conformance.sets, ["Array", "Regex"]);

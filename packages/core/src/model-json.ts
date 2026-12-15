@@ -8,7 +8,7 @@ import { decodeOperand, encodeOperand } from "./operand.ts";
 import { assertBuiltinDepth, checkDepth, finalizeFilter } from "./options.ts";
 import { isPlainObject } from "./values.ts";
 
-export type ModelJson = { path: (string | number)[]; op: string; operand: unknown } | { and: ModelJson[] } | { or: ModelJson[] } | { nor: ModelJson[] } | { not: ModelJson };
+export type ModelJson = { path: (string | number)[]; op: string; operand: unknown; collation?: string } | { and: ModelJson[] } | { or: ModelJson[] } | { nor: ModelJson[] } | { not: ModelJson };
 
 /** Writes `filter` as plain JSON (D06); operands are encoded with ECSON (D21). */
 export function toModelJson(filter: Filter, codec?: Codec): ModelJson {
@@ -31,10 +31,11 @@ function writeOperand(path: Path, operand: unknown, codec: Codec | undefined): u
 
 function writeModelJson(filter: Filter, codec: Codec | undefined): ModelJson {
   switch (filter.type) {
-    case "condition":
-      // D37: the elemMatch operand is a filter, written in the same form.
-      if (filter.op === "elemMatch") return { path: [...filter.path], op: filter.op, operand: writeModelJson(filter.operand as Filter, codec) };
-      return { path: [...filter.path], op: filter.op, operand: writeOperand(filter.path, filter.operand, codec) };
+    case "condition": {
+      // D37: the elemMatch operand is a filter, written in the same form. D61: the collation, when named.
+      const operand = filter.op === "elemMatch" ? writeModelJson(filter.operand as Filter, codec) : writeOperand(filter.path, filter.operand, codec);
+      return filter.collation === undefined ? { path: [...filter.path], op: filter.op, operand } : { path: [...filter.path], op: filter.op, operand, collation: filter.collation };
+    }
     case "not":
       return { not: writeModelJson(filter.filter, codec) };
     case "and":
@@ -48,9 +49,11 @@ function writeModelJson(filter: Filter, codec: Codec | undefined): ModelJson {
 
 const LOGICAL = { and, or, nor } as const;
 const CONDITION_KEYS = ["path", "op", "operand"];
+const OPTIONAL_CONDITION_KEYS = ["collation"];
 
+// A condition node has exactly the condition keys, plus optional ones (D61: `collation`).
 const sameKeys = (object: Record<string, unknown>, keys: readonly string[]): boolean => {
-  const own = Object.keys(object);
+  const own = Object.keys(object).filter((k) => !OPTIONAL_CONDITION_KEYS.includes(k));
   return own.length === keys.length && keys.every((k) => Object.hasOwn(object, k));
 };
 
@@ -62,7 +65,8 @@ function build(json: unknown, depth: number, codec: Codec | undefined, element =
     // The builder validates path, operator and operand like parsed input (D08).
     const builder = element ? elementCondition : condition;
     const operand = json.op === "elemMatch" ? build(json.operand, depth + 1, codec, true) : decodeOperand(json.operand, codec);
-    return builder(json.path as Path, json.op as Operator, operand, codec);
+    if (Object.hasOwn(json, "collation") && typeof json.collation !== "string") throw new TypeError("the collation of a model JSON condition must be a string");
+    return builder(json.path as Path, json.op as Operator, operand, codec, json.collation as string | undefined);
   }
   const keys = Object.keys(json);
   const key = keys[0];

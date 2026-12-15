@@ -1,5 +1,6 @@
 import { assertBuiltinDepth, assertSupported, checkCondition, CORE_OPERATORS, evaluate, forEachCondition, LIKE_ANY, LIKE_ONE, likeTokens, UnQueryError } from "@unquery/core";
 import type { Condition, Filter, Operator, Path } from "@unquery/core";
+import { filterCollation, SIMPLE, type MongoCollation } from "./collation.ts";
 import { encodeOperand, type MongoOptions } from "./ejson.ts";
 
 /** MongoDB filter document in canonical Extended JSON v2 (plain JSON, D25). */
@@ -442,8 +443,32 @@ function translate(filter: Filter, ctx: Ctx): MongoFilter {
  * BSON equivalent; see {@link MongoOptions}.
  */
 export function toMongoFilter(filter: Filter, options?: MongoOptions): MongoFilter {
+  // D63: the filter document carries no collation, so every text condition must be `exact` (COLLATION_UNSUPPORTED_FAIL).
+  const { filter: document, collation } = toMongoQuery(filter, options);
+  if (collation.locale !== SIMPLE.locale) {
+    throw new UnQueryError("COLLATION_UNSUPPORTED_FAIL", "unsupported", `a filter document alone cannot carry the collation of its conditions; use toMongoQuery, which returns the query option`);
+  }
+  return document;
+}
+
+/** A MongoDB filter document with the collation option its text conditions need (D63). */
+export interface MongoQuery {
+  readonly filter: MongoFilter;
+  /** The `collation` option of the query: `{ locale: "simple" }` for `exact`, else the native collation named. */
+  readonly collation: MongoCollation;
+}
+
+/**
+ * Translates a filter into a filter document and the one collation option of the query (COLLATION_RESOLVE, D63):
+ * `exact` (binary comparison, `{ locale: "simple" }`) or one native `mongodb:<locale>[/<strength>]` collation shared by
+ * every text condition. `options.collation` gives the declared collation of a field. The named collations
+ * `case-insensitive` and `case-accent-insensitive` fail (COLLATION_UNSUPPORTED_FAIL): no MongoDB collation strength
+ * compares as Unicode case folding does (strength 2 also equates full-width and compatibility forms, D63).
+ */
+export function toMongoQuery(filter: Filter, options?: MongoOptions): MongoQuery {
   assertBuiltinDepth(filter); // M2: iterative, before the recursive walks below
   assertSupported(filter, supportedOperators, NAME);
   forEachCondition(filter, (c) => checkCondition(c, options?.ecson)); // hand-built nodes bypass condition()
-  return translate(filter, { options, nested: false });
+  const collation = filterCollation(filter, options?.collation);
+  return { filter: translate(filter, { options, nested: false }), collation };
 }

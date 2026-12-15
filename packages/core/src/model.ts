@@ -1,6 +1,7 @@
 // Abstract filter model (spec 1.1, D05) and operand validation (D08, D18).
 import type { Codec } from "@ecson/core";
 import { UnQueryError } from "./errors.ts";
+import { COLLATION_OPERATORS } from "./collation.ts";
 import { likeTokens } from "./like.ts";
 import { assertInModel, extensionView } from "./operand.ts";
 import { validatePath, type Path } from "./path.ts";
@@ -34,6 +35,11 @@ export interface Condition {
   readonly path: Path;
   readonly op: Operator;
   readonly operand: unknown;
+  /**
+   * The text collation the condition names (COLLATION_RESOLVE, D61): a named collation of the spec or a native one of
+   * a provider. Absent: the field's declared collation, else `exact`.
+   */
+  readonly collation?: string;
 }
 
 export interface Logical {
@@ -251,10 +257,15 @@ function isFilterNode(value: unknown): value is Filter {
 // `codec` (D47): the operator rules see a value of its extension types (without it, those of the default
 // model, D49) as the core value it compares as (a Decimal128 is orderable, a Rel is not), and, with
 // `inModel`, the model is the caller's codec's.
-function buildCondition(path: Path, op: Operator, operand: unknown, inModel: boolean, element: boolean, codec?: Codec): Condition {
+function buildCondition(path: Path, op: Operator, operand: unknown, inModel: boolean, element: boolean, codec?: Codec, collation?: string): Condition {
   validatePath(path, element);
   const frozenPath = Object.freeze([...path]);
   if (!ALL_OPERATORS.has(op)) throw new UnQueryError("OPS_UNSUPPORTED_FAIL", "unsupported", `unknown operator "${String(op)}"`, frozenPath);
+  if (collation !== undefined) {
+    // COLLATION_OPERATORS: a collation names how strings compare, so it goes only with the operators that compare them.
+    if (typeof collation !== "string" || collation === "") throw new UnQueryError("COLLATION_OPERATORS", "syntax", "a collation is a non-empty name", frozenPath);
+    if (!COLLATION_OPERATORS.has(op)) throw new UnQueryError("COLLATION_OPERATORS", "syntax", `a collation does not apply to ${op}`, frozenPath);
+  }
   if (op === "elemMatch") {
     validateOperand(op, operand, frozenPath);
     if (inModel) checkElementFilter(operand as Filter, codec);
@@ -262,14 +273,14 @@ function buildCondition(path: Path, op: Operator, operand: unknown, inModel: boo
     if (inModel) assertInModel(operand, frozenPath, codec);
     validateOperand(op, extensionView(codec)(operand), frozenPath);
   }
-  return Object.freeze({ type: "condition", path: frozenPath, op, operand });
+  return Object.freeze(collation === undefined ? { type: "condition", path: frozenPath, op, operand } : { type: "condition", path: frozenPath, op, operand, collation });
 }
 
 // D37: re-validates every node of an elemMatch operand (conditions may have an empty path).
 function checkElementFilter(filter: Filter, codec: Codec | undefined): void {
   switch (filter.type) {
     case "condition":
-      buildCondition(filter.path, filter.op, filter.operand, true, true, codec);
+      buildCondition(filter.path, filter.op, filter.operand, true, true, codec, filter.collation);
       return;
     case "not":
       if (!isFilterNode(filter.filter)) throw new TypeError("not needs a filter");
@@ -297,8 +308,8 @@ function checkElementFilter(filter: Filter, codec: Codec | undefined): void {
  * codec the operand was decoded with, so a value of its extension types meets the operator rules as the
  * core value it compares as (a Decimal128 operand of `gt` is orderable).
  */
-export function condition(path: Path, op: Operator, operand: unknown, ecson?: Codec): Condition {
-  return buildCondition(path, op, operand, false, false, ecson);
+export function condition(path: Path, op: Operator, operand: unknown, ecson?: Codec, collation?: string): Condition {
+  return buildCondition(path, op, operand, false, false, ecson, collation);
 }
 
 /**
@@ -306,8 +317,31 @@ export function condition(path: Path, op: Operator, operand: unknown, ecson?: Co
  * empty path is the element itself (the value form of ELEM_MATCH). Valid only inside elemMatch.
  * `ecson`: as in `condition` (D47).
  */
-export function elementCondition(path: Path, op: Operator, operand: unknown, ecson?: Codec): Condition {
-  return buildCondition(path, op, operand, false, true, ecson);
+export function elementCondition(path: Path, op: Operator, operand: unknown, ecson?: Codec, collation?: string): Condition {
+  return buildCondition(path, op, operand, false, true, ecson, collation);
+}
+
+/**
+ * The conditions of `filter` with the collation `name` (COLLATION_RESOLVE, D61), rebuilt through the builders so the
+ * operators are checked (COLLATION_OPERATORS). A condition that already names a collation fails: the two would
+ * conflict. The operand of an `elemMatch` is not entered (the operator itself takes no collation, so it fails).
+ */
+export function withCollation(filter: Filter, name: string, ecson?: Codec): Filter {
+  switch (filter.type) {
+    case "condition":
+      if (filter.collation !== undefined) {
+        throw new UnQueryError("COLLATION_OPERATORS", "syntax", `the condition already names the collation "${filter.collation}"`, filter.path);
+      }
+      return buildCondition(filter.path, filter.op, filter.operand, false, false, ecson, name);
+    case "not":
+      return not(withCollation(filter.filter, name, ecson));
+    case "and":
+    case "or":
+    case "nor":
+      return logical(filter.type, filter.filters.map((f) => withCollation(f, name, ecson)));
+    default:
+      throw new TypeError(`unknown filter node type "${String((filter as { type?: unknown }).type)}"`);
+  }
 }
 
 function logical(type: Logical["type"], filters: readonly Filter[]): Logical {
@@ -370,5 +404,5 @@ export function assertSupported(filter: Filter, supported: ReadonlySet<Operator>
  * With `ecson` (D47), the operand may hold values of that codec's extension types.
  */
 export function checkCondition(c: Condition, ecson?: Codec): void {
-  buildCondition(c.path, c.op, c.operand, true, false, ecson);
+  buildCondition(c.path, c.op, c.operand, true, false, ecson, c.collation);
 }
