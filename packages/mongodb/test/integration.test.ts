@@ -87,6 +87,12 @@ const filters: Record<string, JsonValue>[] = [
   { name: { "@like": "50\\%" } },
   { name: { "@like": "5\\_%" } },
   { name: { "@like": "x\\\\y" } },
+  // D67: two or more % become atomic groups
+  { name: { "@like": "%a%a%" } },
+  { name: { "@like": "a%a%a" } },
+  { name: { "@like": "%n%_%" } },
+  { name: { "@like": "%%a" } },
+  { name: { "@like": "%5%\\%%" } },
   // REGEX_DIALECT (patterns that read the same in ECMAScript and PCRE)
   { text: { "@regex": "^ab" } },
   { text: { "@regex": "d$" } },
@@ -167,6 +173,35 @@ async function run(): Promise<void> {
         assert.deepEqual(exact.collation, { locale: "simple" });
       } finally {
         await texts.drop();
+      }
+      // D67: like patterns with many % on long strings. The plain `\A.*S1.*S2...\z` hits PCRE2's match limit
+      // on such documents, and MongoDB then reports no match (measured on MongoDB 8.3: 24 of 60 patterns below
+      // returned fewer documents than the evaluator; 7.0 also differs); the atomic form must select exactly what the evaluator does.
+      const long = client.db("unquery_test").collection(`like_${process.pid}_${Date.now()}`);
+      try {
+        let seed = 3;
+        const random = (n: number): number => {
+          seed = (seed * 1103515245 + 12345) % 2 ** 31;
+          return seed % n;
+        };
+        const texts: Record<string, unknown>[] = [];
+        for (let i = 0; i < 40; i++) {
+          const length = 500 + random(2000);
+          texts.push({ i, s: Array.from({ length }, () => (random(10) < 8 ? "a" : "b")).join("") });
+        }
+        await long.insertMany(texts.map((doc) => ({ ...doc })));
+        for (let k = 0; k < 60; k++) {
+          const segments = [""];
+          for (let j = 4 + random(6); j > 0; j--) segments.push(["a", "b", "ab", "ba", "_b", "b_a", "bb"][random(7)]!);
+          segments.push(["", "b", "ab"][random(3)]!);
+          const filter = parseJsonFilter({ s: { "@like": segments.join("%") } }, { ecson });
+          const found = await long.find(EJSON.deserialize(toMongoFilter(filter, { ecson })), { maxTimeMS: 20_000 }).toArray();
+          const actual = found.map((d: { i: number }) => d.i).sort((x: number, y: number) => x - y);
+          const expected = texts.filter((doc) => evaluate(filter, doc, { ecson })).map((doc) => doc.i as number);
+          assert.deepEqual(actual, expected, segments.join("%"));
+        }
+      } finally {
+        await long.drop();
       }
     } finally {
       await collection.drop();

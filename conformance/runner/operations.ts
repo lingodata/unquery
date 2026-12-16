@@ -108,6 +108,13 @@ function parseOptions(options: unknown, codec?: Codec): QueryStringOptions | und
   return { ...rest, ...ecson, canRead };
 }
 
+// D65: `limits.maxRegexComplexity` of the vector options also goes to the consumer (the evaluator, the MongoDB
+// translator), which checks hand-built filters; without it, the consumer's default applies.
+function regexLimit(options: unknown): { maxRegexComplexity?: number } {
+  const max = (options as { limits?: { maxRegexComplexity?: number } } | undefined)?.limits?.maxRegexComplexity;
+  return max === undefined ? {} : { maxRegexComplexity: max };
+}
+
 /** Operations keyed by the vector `op`. Later tasks register more. */
 export const operations: Record<string, Operation> = {
   parsePath: { run: (input) => parsePath(input as string) },
@@ -130,28 +137,32 @@ export const operations: Record<string, Operation> = {
   evaluate: {
     run: (input, options, codec) => {
       const { filter, doc } = input as { filter: string | Record<string, JsonValue>; doc: unknown };
-      return evaluate(parseJsonFilter(filter, parseOptions(options, codec)), fromDescription(doc), { ecson: codec });
+      return evaluate(parseJsonFilter(filter, parseOptions(options, codec)), fromDescription(doc), { ecson: codec, ...regexLimit(options) });
     },
     expected: (expect) => expect,
   },
   // `input` is { filter (model with described operands), doc (host value description) }.
   evaluateModel: {
-    run: (input, _options, codec) => {
+    run: (input, options, codec) => {
       const { filter, doc } = input as { filter: unknown; doc: unknown };
-      return evaluate(describedFilter(filter, codec), fromDescription(doc), { ecson: codec });
+      return evaluate(describedFilter(filter, codec), fromDescription(doc), { ecson: codec, ...regexLimit(options) });
     },
     expected: (expect) => expect,
   },
   // Translator outputs are plain JSON (canonical Extended JSON v2), compared as is (common format, section 3).
   // The file's codec goes to the parser and to the translator (D47, D51), as to the evaluator.
   translateMongo: {
-    run: (input, options, codec) => toMongoFilter(parseJsonFilter(input as string | Record<string, JsonValue>, parseOptions(options, codec)), { ecson: codec }),
+    run: (input, options, codec) => toMongoFilter(parseJsonFilter(input as string | Record<string, JsonValue>, parseOptions(options, codec)), { ecson: codec, ...regexLimit(options) }),
     expected: (expect) => expect,
   },
-  translateMongoModel: { run: (input, _options, codec) => toMongoFilter(describedFilter(input, codec), { ecson: codec }), expected: (expect) => expect },
+  translateMongoModel: {
+    run: (input, options, codec) => toMongoFilter(describedFilter(input, codec), { ecson: codec, ...regexLimit(options) }),
+    expected: (expect) => expect,
+  },
   // D63: `{ filter, collation }`, the filter document and the query's collation option, plain JSON.
   translateMongoQuery: {
-    run: (input, options, codec) => toMongoQuery(parseJsonFilter(input as string | Record<string, JsonValue>, parseOptions(options, codec)), { ecson: codec }),
+    run: (input, options, codec) =>
+      toMongoQuery(parseJsonFilter(input as string | Record<string, JsonValue>, parseOptions(options, codec)), { ecson: codec, ...regexLimit(options) }),
     expected: (expect) => expect,
   },
   // `options` are the translator's (`fields`, `tableAlias`, ...); the file's codec goes to the parser and to the

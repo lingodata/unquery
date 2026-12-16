@@ -1,4 +1,4 @@
-import { assertBuiltinDepth, assertSupported, checkCondition, CORE_OPERATORS, evaluate, forEachCondition, LIKE_ANY, LIKE_ONE, likeTokens, UnQueryError } from "@unquery/core";
+import { assertBuiltinDepth, assertRegexComplexity, assertSupported, checkCondition, CORE_OPERATORS, evaluate, forEachCondition, LIKE_ANY, LIKE_ONE, likeTokens, UnQueryError } from "@unquery/core";
 import type { Condition, Filter, Operator, Path } from "@unquery/core";
 import { filterCollation, SIMPLE, type MongoCollation } from "./collation.ts";
 import { encodeOperand, type MongoOptions } from "./ejson.ts";
@@ -44,17 +44,37 @@ function operand(c: Condition, options: MongoOptions | undefined, value: unknown
 // string, case-sensitive. Assumes MongoDB's PCRE2 runs in UTF mode, so `.` matches one code point.
 // `\A ... \z` anchors strictly (PCRE `$` also matches before a final newline); option `s` lets
 // `.` match line breaks.
+// D67: consecutive `%` are one. With two or more `%`, every `%` but the last becomes an atomic group
+// `(?>.*?S)` that takes the first place the following segment S matches: `%a%b%c` is
+// `\A(?>.*?a)(?>.*?b).*c\z`. Taking the first place is enough, because a later place leaves less to
+// match and never more (the segments have no `%`), so the set of matched strings is the same; and
+// PCRE cannot go back into an atomic group, so the time is bounded by the length of the string times
+// the length of the pattern instead of growing with the number of `%`. Without them, a long string
+// can exhaust PCRE2's match limit, and MongoDB then reports no match: a wrong result, not only a slow
+// one (measured on MongoDB 7.0 and 8.3). Atomic groups exist in every PCRE and PCRE2 version MongoDB
+// has used.
 function likePattern(pattern: string): string {
-  let out = "\\A";
+  const parts: string[][] = [[]]; // the segments between `%`, each a list of regex pieces
+  let previousAny = false;
   for (const token of likeTokens(pattern) as number[]) {
-    if (token === LIKE_ANY) out += ".*";
-    else if (token === LIKE_ONE) out += ".";
-    else if (token === 0) out += "\\x00"; // BSON regex patterns cannot hold NUL
+    if (token === LIKE_ANY) {
+      if (!previousAny) parts.push([]);
+      previousAny = true;
+      continue;
+    }
+    previousAny = false;
+    const segment = parts[parts.length - 1]!;
+    if (token === LIKE_ONE) segment.push(".");
+    else if (token === 0) segment.push("\\x00"); // BSON regex patterns cannot hold NUL
     else {
       const ch = String.fromCodePoint(token);
-      out += "\\^$.|?*+()[]{}".includes(ch) ? `\\${ch}` : ch;
+      segment.push("\\^$.|?*+()[]{}".includes(ch) ? `\\${ch}` : ch);
     }
   }
+  const segments = parts.map((part) => part.join(""));
+  let out = `\\A${segments[0]}`;
+  for (let i = 1; i < segments.length - 1; i++) out += `(?>.*?${segments[i]})`;
+  if (segments.length > 1) out += `.*${segments[segments.length - 1]}`;
   return `${out}\\z`;
 }
 
@@ -468,6 +488,7 @@ export interface MongoQuery {
 export function toMongoQuery(filter: Filter, options?: MongoOptions): MongoQuery {
   assertBuiltinDepth(filter); // M2: iterative, before the recursive walks below
   assertSupported(filter, supportedOperators, NAME);
+  assertRegexComplexity(filter, options?.maxRegexComplexity); // D65: before the pattern reaches the database
   forEachCondition(filter, (c) => checkCondition(c, options?.ecson)); // hand-built nodes bypass condition()
   const collation = filterCollation(filter, options?.collation);
   return { filter: translate(filter, { options, nested: false }), collation };

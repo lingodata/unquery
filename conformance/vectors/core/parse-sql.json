@@ -1,7 +1,7 @@
 {
   "format": 1,
   "spec": "unquery",
-  "specVersion": "0.2.0",
+  "specVersion": "0.3.0",
   "title": "SQL syntax (spec section 3)",
   "cases": [
     {"name": "spec example: IN and comparison", "rule": "SQL_PARSE", "op": "parseSql", "input": "status IN ('paid', 'shipped') AND total >= 100", "expect": {"and": [{"path": ["status"], "op": "in", "operand": ["paid", "shipped"]}, {"path": ["total"], "op": "gte", "operand": 100}]}},

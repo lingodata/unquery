@@ -1,6 +1,6 @@
 {
   "name": "@unquery/core",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "UnQuery reference implementation: filter model, JSON, SQL and query string parsers, in-memory evaluator",
   "keywords": [
     "unquery",

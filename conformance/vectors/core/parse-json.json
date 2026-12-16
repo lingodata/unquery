@@ -1,7 +1,7 @@
 {
   "format": 1,
   "spec": "unquery",
-  "specVersion": "0.2.0",
+  "specVersion": "0.3.0",
   "title": "JSON syntax (spec section 2)",
   "cases": [
     {"name": "implicit eq with a string", "rule": "JSON_IMPLICIT_EQ", "op": "parseJson", "input": {"status": "paid"}, "expect": {"path": ["status"], "op": "eq", "operand": "paid"}},

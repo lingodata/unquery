@@ -1,7 +1,7 @@
 {
   "format": 1,
   "spec": "unquery",
-  "specVersion": "0.2.0",
+  "specVersion": "0.3.0",
   "title": "Evaluation of JSON filters against one document (spec 1.2 to 1.5)",
   "cases": [
     {"name": "nested field", "rule": "PATH_ARRAYS", "op": "evaluate", "input": {"filter": {"address.city": "Recife"}, "doc": {"type": "object", "value": {"address": {"type": "object", "value": {"city": "Recife"}}}}}, "expect": true},

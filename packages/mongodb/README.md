@@ -44,7 +44,7 @@ function encodeOperand(value: unknown, options?: MongoOptions): Ejson;
 function encodeValue(value: unknown, options?: MongoOptions): Ejson;
 function defaultNativeValue(context: NativeContext): Ejson | undefined;
 const supportedOperators: ReadonlySet<Operator>;
-const conformance: { spec: "unquery"; version: "0.2.0"; translator: "mongodb"; level: "Core"; sets: readonly ["Array", "Regex"]; operators: readonly Operator[] };
+const conformance: { spec: "unquery"; version: "0.3.0"; translator: "mongodb"; level: "Core"; sets: readonly ["Array", "Regex"]; operators: readonly Operator[] };
 
 type MongoFilter = Record<string, unknown>; // plain JSON
 type Ejson = null | boolean | string | Ejson[] | { [key: string]: Ejson };
@@ -52,6 +52,7 @@ interface MongoOptions {
   ecson?: Codec; // the parser's and the evaluator's codec (ParseOptions.ecson, MatchOptions.ecson)
   nativeValue?: NativeValue; // native forms of values without a BSON equivalent
   collation?: (path: Path) => string | undefined; // the declared collation of a field (the CRUD Schema's `collation`)
+  maxRegexComplexity?: number; // D65: default 2 (DEFAULT_MAX_REGEX_COMPLEXITY of @unquery/core); Infinity turns it off
 }
 type NativeValue = (context: NativeContext) => Ejson | undefined;
 interface NativeContext {
@@ -73,7 +74,7 @@ interface NativeContext {
 
 - Path: segments joined by `.`. A segment of only digits fails (`PATH_NUMERIC_SEGMENT`: in MongoDB it would be an array index); an `[n]` index fails (`PATH_INDEX`: the numeric segment in MongoDB also names an object member); a segment with `.` or starting with `$` fails (`PATH_DOT_NOTATION`, `SEC_QUOTE_FIELDS`).
 - `eq`: `{ p: { $eq: v } }` (an operand never sits in operator position, `SEC_BOUND_PARAMETERS`); `eq null`: `{ p: null }` (matches `null` and a missing field); `ne`: `$ne`; `in`, `nin`: `$in`, `$nin`; `gt`, `gte`, `lt`, `lte`: the operators of the same name; `exists`: `$exists`. Numeric operands and patterns take the exact forms below.
-- `like`: `$regex` with a regular expression `\A...\z` and the `s` option; `%` becomes `.*`, `_` becomes `.`, `\%`, `\_` and `\\` become the literal (`LIKE_ESCAPE`), and the rest is escaped. It assumes MongoDB's PCRE2 runs in UTF mode, so `_` and `.` match one code point and not one byte.
+- `like`: `$regex` with a regular expression `\A...\z` and the `s` option; `%` becomes `.*`, `_` becomes `.`, `\%`, `\_` and `\\` become the literal (`LIKE_ESCAPE`), and the rest is escaped. It assumes MongoDB's PCRE2 runs in UTF mode, so `_` and `.` match one code point and not one byte. Consecutive `%` are one; with two or more `%`, each `%` but the last becomes an atomic group that takes the first place the next segment matches (D67): `%a%b%c` is `\A(?>.*?a)(?>.*?b).*c\z`, which matches the same strings as `\A.*a.*b.*c\z` without the backtracking. The plain form, on long strings, exhausts PCRE2's match limit, and MongoDB then reports no match (measured on MongoDB 7.0 and 8.3).
 - `regex` (`REGEX_DIALECT`, `REGEX_PROVIDER_PASSTHROUGH`): `{ p: { $regex: { $regularExpression: { pattern, options } } } }`, with the pattern untranslated, as a value (MongoDB's PCRE2 dialect), and the flags `i`, `m`, `s` as options; `d` and `g` are ignored (`REGEX_FLAGS`); `y` (anchors the match to the start of the string, no option in MongoDB), `u`, `v` and NUL in the pattern fail with `REGEX_UNSUPPORTED_FAIL`.
 - `all`: `{ p: { $all: [{ $elemMatch: { $eq: v } }, ...] } }` (only matches arrays); `size`: `$size`. Both fail on a path with more than one segment (`PATH_ARRAYS`): `$all` would match values from different candidates when crossing arrays, and `$size` on a dotted path has not been verified.
 - `elemMatch`: the document form becomes `{ p: { $elemMatch: <filter> } }`, and fails (`ELEM_MATCH`) when the filter would match a document with no fields (MongoDB skips elements that are not documents); the value form becomes `{ p: { $elemMatch: { $gte: ..., $lt: ... } } }` with `eq`, ranges, `in` without `null` and `like`, each operator once, plus a branch for elements that are arrays; the rest fails (D37).
@@ -107,6 +108,8 @@ MongoDB applies one collation to a whole query, as the `collation` option beside
 - Refused (`COLLATION_UNSUPPORTED_FAIL`): the named `case-insensitive` and `case-accent-insensitive`, because no MongoDB collation compares as Unicode case folding does (at strength 2, the full-width `ａ` equals `a`, and compatibility forms are equated too; checked on MongoDB 8); any other data source's name (`notion`, `postgres:...`); and two text conditions of one filter that resolve to different collations (`{ a: { "@eq": "x", "@collate": "mongodb:pt" }, b: "y" }`: `b` is `exact`), since MongoDB runs the query under one. Conditions whose operand holds no string (`n: 5`, `eq null`) take no part. Nothing is approximated: a Client that asks for `~ana` on a MongoDB Collection gets the refusal, not a strength-2 comparison.
 
 ## Known limits
+
+- **Regular expressions (D65).** `toMongoFilter` and `toMongoQuery` refuse a `regex` operand above `maxRegexComplexity` (default 2, see the `@unquery/core` README) with `SEC_LIMITS_FAIL`, before the pattern reaches MongoDB. Under PCRE2's match limit MongoDB does not hang on a costly pattern, but it reports no match where the evaluator finds one, so a pattern the limit lets through may still disagree on long strings. A server facing untrusted clients also sets `maxTimeMS` on its queries.
 
 - **Index use (D53).** The exact forms keep query operators, so an index on the path still serves them, but an index orders the numeric types together: a range on a field that mixes them reads the index keys of every numeric type and then drops the other types. The `$or` of the two branches of each segment is planned as two index scans.
 - **Canonical BSON forms.** BSON values are written canonically (`$oid` in lowercase). Without `@ecson/bson`, the evaluator compares a `$oid` read as an unknown tag by its raw text, so an operand or document with uppercase hexadecimal compares differently in memory than in MongoDB; with the `@ecson/bson` codec both are canonical.

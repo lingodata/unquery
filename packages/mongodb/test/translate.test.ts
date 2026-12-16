@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Rel } from "@ecson/core";
-import { and, condition, elementCondition, nor, not, or, parseJsonFilter, UnQueryError } from "@unquery/core";
+import { and, condition, elementCondition, evaluate, nor, not, or, parseJsonFilter, UnQueryError } from "@unquery/core";
 import type { Filter, JsonValue } from "@unquery/core";
 import { assertCode } from "../../core/test/helpers.ts";
 import { num, numIn, plainOf, str, typed } from "./forms.ts";
@@ -224,7 +224,7 @@ test("supportedOperators and conformance", () => {
     ["all", "elemMatch", "eq", "exists", "gt", "gte", "in", "like", "lt", "lte", "ne", "nin", "regex", "size"].sort(),
   );
   assert.equal(conformance.spec, "unquery");
-  assert.equal(conformance.version, "0.2.0");
+  assert.equal(conformance.version, "0.3.0");
   assert.equal(conformance.translator, "mongodb");
   assert.equal(conformance.level, "Core");
   assert.deepEqual(conformance.sets, ["Array", "Regex"]);
@@ -318,4 +318,48 @@ test("forms that cannot be made exact in one query fail at translation, never by
   // The same operands outside elemMatch, or without numbers, have exact forms.
   assert.doesNotThrow(() => t({ a: [1], b: { k: 1 }, "c.d": { "@ne": [1] }, e: { "@in": [[1], "x"] }, f: { "@all": [[1]] } }));
   assert.doesNotThrow(() => t({ a: { "@elemMatch": { b: ["x"], c: { k: "y" } } }, "a.b.c.d.e.f.g": "x" }));
+});
+
+// D67: like with two or more % uses atomic groups. JavaScript has no `(?>X)`, but a lookahead is atomic, so
+// `(?=(X))\N` matches as `(?>X)` does; with it, the translated pattern must match exactly the strings the
+// evaluator matches, on every pattern and string over a small alphabet.
+function likeRegExp(pattern: string): RegExp {
+  const out = toMongoFilter(condition(["s"], "like", pattern)) as { $or: [unknown, { s: { $regex: { $regularExpression: { pattern: string } } } }] };
+  let group = 0;
+  const source = out.$or[1].s.$regex.$regularExpression.pattern
+    .replace(/\(\?>(\.\*\?[^)]*)\)/g, (_, inner: string) => `(?=(${inner}))\\${++group}`)
+    .replace(/^\\A/, "^")
+    .replace(/\\z$/, "$");
+  return new RegExp(source, "su");
+}
+
+test("like with atomic groups matches the same strings as the evaluator (D67)", () => {
+  let seed = 7;
+  const random = (n: number): number => {
+    seed = (seed * 1103515245 + 12345) % 2 ** 31;
+    return seed % n;
+  };
+  const strings: string[] = [""];
+  for (let length = 1; length <= 6; length++) {
+    for (let i = 0; i < 2 ** length; i++) strings.push([...i.toString(2).padStart(length, "0")].map((bit) => (bit === "0" ? "a" : "b")).join(""));
+  }
+  for (let n = 0; n < 400; n++) {
+    const pattern = Array.from({ length: 1 + random(7) }, () => "ab%_"[random(4)]).join("");
+    const regex = likeRegExp(pattern);
+    const filter = condition(["s"], "like", pattern);
+    for (const s of strings) assert.equal(regex.test(s), evaluate(filter, { s }), `${pattern} on "${s}"`);
+  }
+});
+
+test("like joins consecutive % and keeps 0 or 1 % as before (D67)", () => {
+  assert.deepEqual(t({ s: { "@like": "%%" } }), str("s", { $regularExpression: { pattern: "\\A.*\\z", options: "s" } }));
+  assert.deepEqual(t({ s: { "@like": "%a%" } }), str("s", { $regularExpression: { pattern: "\\A(?>.*?a).*\\z", options: "s" } }));
+  assert.deepEqual(t({ s: { "@like": "a%%b%c" } }), str("s", { $regularExpression: { pattern: "\\Aa(?>.*?b).*c\\z", options: "s" } }));
+  assert.deepEqual(t({ s: { "@like": "%(%" } }), str("s", { $regularExpression: { pattern: "\\A(?>.*?\\().*\\z", options: "s" } }));
+});
+
+test("maxRegexComplexity is on by default and can be raised or turned off (D65)", () => {
+  assertCode(() => toMongoFilter(condition(["s"], "regex", /^(a+)+$/)), "SEC_LIMITS_FAIL", "limit");
+  toMongoFilter(condition(["s"], "regex", /^(a+)+$/), { maxRegexComplexity: Infinity });
+  toMongoFilter(condition(["s"], "regex", /.*.*.*x/), { maxRegexComplexity: 3 });
 });

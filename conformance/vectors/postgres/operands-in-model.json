@@ -1,7 +1,7 @@
 {
   "format": 1,
   "spec": "unquery",
-  "specVersion": "0.2.0",
+  "specVersion": "0.3.0",
   "title": "PostgreSQL translator: operands outside the ECSON model fail (JSON_OPERANDS_IN_MODEL)",
   "cases": [
     {"name": "a function operand fails, never translated as null", "rule": "JSON_OPERANDS_IN_MODEL", "op": "translatePostgresModel", "input": {"path": ["a"], "op": "eq", "operand": {"type": "host", "name": "function"}}, "options": {"fields": {"a": {"column": "a", "type": "string"}}}, "error": {"rule": "JSON_OPERANDS_IN_MODEL", "category": "operand"}, "note": "null: eq would match the missing field"},

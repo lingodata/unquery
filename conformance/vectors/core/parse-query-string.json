@@ -1,4 +1,4 @@
-{"format": 1, "spec": "unquery", "specVersion": "0.2.0", "title": "Query string mapping (spec section 4)", "cases": [
+{"format": 1, "spec": "unquery", "specVersion": "0.3.0", "title": "Query string mapping (spec section 4)", "cases": [
     {"name": "spec table: age=30", "rule": "QS_VALUE_ORDER", "op": "parseQueryString", "input": "age=30", "expect": {"filter": {"path": ["age"], "op": "eq", "operand": 30}, "controls": []}},
     {"name": "spec table: active=true", "rule": "QS_VALUE_ORDER", "op": "parseQueryString", "input": "active=true", "expect": {"filter": {"path": ["active"], "op": "eq", "operand": true}, "controls": []}},
     {"name": "spec table: name=Ana", "rule": "QS_VALUE_ORDER", "op": "parseQueryString", "input": "name=Ana", "expect": {"filter": {"path": ["name"], "op": "eq", "operand": "Ana"}, "controls": []}},

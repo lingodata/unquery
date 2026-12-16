@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { and, assertBuiltinDepth, assertReadable, checkLimits, condition, createMatcher, evaluate, not, or, parseJsonFilter, parseQueryString, parseSqlFilter, toModelJson, type Filter, type JsonValue, type Path, type PathElement } from "@unquery/core";
+import { and, assertBuiltinDepth, DEFAULT_MAX_REGEX_COMPLEXITY, fromModelJson, regexComplexity, assertReadable, checkLimits, condition, createMatcher, evaluate, not, or, parseJsonFilter, parseQueryString, parseSqlFilter, toModelJson, type Filter, type JsonValue, type Path, type PathElement } from "@unquery/core";
 import { assertCode } from "./helpers.ts";
 
 const nested = (levels: number): string => '{"@and":['.repeat(levels) + '{"a":1}' + "]}".repeat(levels);
@@ -54,6 +54,45 @@ test("maxRegexLength", () => {
   assertCode(() => parseJsonFilter({ a: { "@regex": "^abcdef" } }, { limits: { maxRegexLength: 5 } }), "SEC_LIMITS_FAIL");
   parseJsonFilter({ a: { "@regex": "^abcd" } }, { limits: { maxRegexLength: 5 } });
   assertCode(() => checkLimits(condition(["a"], "regex", /abcdef/), { maxRegexLength: 5 }), "SEC_LIMITS_FAIL");
+});
+test("regexComplexity: variable repeats in sequence add up, nesting and backreferences are unbounded (D65)", () => {
+  const cases: [string, number][] = [
+    ["^abc", 0], ["^(foo|bar)$", 0], ["(\\d{2}:){2}", 0], ["a?b?c?", 0], ["(?<=a)b", 0], ["(", 0],
+    ["^a\\d+$", 1], ["[a-z]+", 1], ["[[:digit:]]+", 1], ["^\\(?\\d{2}\\)? ?\\d{4,5}-?\\d{4}$", 1],
+    [".*.*x", 2], ["^\\d+(\\.\\d+)?$", 2], ["^(a+b+|c+)$", 2], [".*.*.*x", 3], ["^[\\w.+-]+@[\\w-]+\\.[\\w.]+$", 3],
+    ["^(a+)+$", Infinity], ["(.*a){30}", Infinity], ["(a|aa)+$", Infinity], ["(a?){26}", Infinity], ["(a)\\1", Infinity],
+    ["\\k<n>", Infinity], ["(?P=n)", Infinity], ["(?R)", Infinity], ["(?1)", Infinity], ["(?&n)", Infinity],
+    ["(?:\\p{1,})+", Infinity], ["(a{1 ,})+", Infinity], ["[](a+)+]", Infinity],
+  ];
+  for (const [source, expected] of cases) assert.equal(regexComplexity(source), expected, source);
+  assert.equal(DEFAULT_MAX_REGEX_COMPLEXITY, 2);
+});
+test("maxRegexComplexity is on by default in the parsers, fromModelJson and the evaluator (D65)", () => {
+  assertCode(() => parseJsonFilter({ a: { "@regex": "^(a+)+$" } }), "SEC_LIMITS_FAIL", "limit");
+  assertCode(() => parseJsonFilter({ a: { "@regex": ".*.*.*x" } }, { limits: { maxDepth: 5 } }), "SEC_LIMITS_FAIL", "limit");
+  parseJsonFilter({ a: { "@regex": ".*.*x" } });
+  assertCode(() => fromModelJson({ path: ["a"], op: "regex", operand: "^(a+)+$" }), "SEC_LIMITS_FAIL", "limit");
+  const evil = condition(["a"], "regex", /^(a+)+$/);
+  assertCode(() => createMatcher(evil), "SEC_LIMITS_FAIL", "limit");
+  assertCode(() => evaluate(evil, { a: "a".repeat(40) + "!" }), "SEC_LIMITS_FAIL", "limit");
+  assert.equal(evaluate(condition(["a"], "regex", /.*.*.*x/), { a: "abx" }, { maxRegexComplexity: 3 }), true);
+});
+test("maxRegexComplexity: Infinity turns it off, other values must be non-negative integers", () => {
+  const off = { limits: { maxRegexComplexity: Infinity } };
+  parseJsonFilter({ a: { "@regex": "^(a)\\1$" } }, off);
+  assert.equal(evaluate(condition(["a"], "regex", /^(a)\1$/), { a: "aa" }, { maxRegexComplexity: Infinity }), true);
+  checkLimits(condition(["a"], "regex", /^(a+)+$/), {}); // checkLimits checks only the keys given
+  for (const bad of [-1, 1.5, NaN, -Infinity, "3"]) {
+    assert.throws(() => checkLimits(condition(["a"], "regex", "a"), { maxRegexComplexity: bad as number }), TypeError);
+    assert.throws(() => checkLimits(condition(["a"], "like", "a"), { maxLikeLength: bad as number }), TypeError);
+  }
+  assert.throws(() => checkLimits(condition(["a"], "like", "a"), { maxLikeLength: Infinity }), TypeError);
+});
+test("maxLikeLength counts UTF-16 code units, as maxRegexLength (D66)", () => {
+  assertCode(() => parseSqlFilter("a LIKE '%a%b%'", { limits: { maxLikeLength: 4 } }), "SEC_LIMITS_FAIL", "limit");
+  parseSqlFilter("a LIKE '%a%b%'", { limits: { maxLikeLength: 5 } });
+  assertCode(() => checkLimits(condition(["a"], "like", "\u{1F600}"), { maxLikeLength: 1 }), "SEC_LIMITS_FAIL");
+  checkLimits(condition(["a"], "like", "\u{1F600}"), { maxLikeLength: 2 });
 });
 test("limits never truncate: within limit parses unchanged", () => {
   const input: Record<string, JsonValue> = { a: { "@in": [1, 2, 3] }, "@or": [{ b: 1 }, { c: { "@regex": "x+" } }] };

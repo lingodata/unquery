@@ -3,8 +3,9 @@ import type { Path } from "./path.ts";
 import { UnQueryError } from "./errors.ts";
 import type { Filter } from "./model.ts";
 import type { Limits } from "./options.ts";
+import { regexComplexity } from "./regex-complexity.ts";
 
-const LIMIT_KEYS = ["maxDepth", "maxConditions", "maxListLength", "maxRegexLength"] as const;
+const LIMIT_KEYS = ["maxDepth", "maxConditions", "maxListLength", "maxRegexLength", "maxRegexComplexity", "maxLikeLength"] as const;
 
 function limitError(message: string, path?: Path): UnQueryError {
   return new UnQueryError("SEC_LIMITS_FAIL", "limit", message, path);
@@ -46,14 +47,18 @@ function walk(filter: Filter, visit: (node: Filter, depth: number, prefix: Path)
  * SEC_LIMITS_FAIL, D20: fails when `filter` exceeds a limit; the filter is never truncated or simplified.
  * `maxDepth` is the depth of the final model (root 1, each logical node adds 1), the same definition
  * for every syntax; `maxConditions` counts the conditions of the whole filter; `maxListLength` applies
- * to `in` and `nin` operands; `maxRegexLength` is the length of the regex `source` (S20).
+ * to `in` and `nin` operands; `maxRegexLength` is the length of the regex `source` (S20); `maxRegexComplexity`
+ * bounds `regexComplexity(source)` (D65; `Infinity` turns it off, and only this key accepts it); `maxLikeLength`
+ * is the length of a `like` pattern (D66). Only the keys given are checked: the default of `maxRegexComplexity`
+ * is applied by the parsers and the consumers, not here.
  */
 export function checkLimits(filter: Filter, limits: Limits): void {
   for (const key of LIMIT_KEYS) {
     const value = limits[key];
-    if (value !== undefined && (!Number.isInteger(value) || value < 0)) throw new TypeError(`limit ${key} must be a non-negative integer`);
+    if (value === undefined || (key === "maxRegexComplexity" && value === Infinity)) continue;
+    if (!Number.isInteger(value) || value < 0) throw new TypeError(`limit ${key} must be a non-negative integer${key === "maxRegexComplexity" ? " or Infinity" : ""}`);
   }
-  const { maxDepth, maxConditions, maxListLength, maxRegexLength } = limits;
+  const { maxDepth, maxConditions, maxListLength, maxRegexLength, maxRegexComplexity, maxLikeLength } = limits;
   let conditions = 0;
   walk(filter, (node, depth) => {
     if (maxDepth !== undefined && depth > maxDepth) throw limitError(`the filter is nested deeper than ${maxDepth} levels`);
@@ -63,9 +68,25 @@ export function checkLimits(filter: Filter, limits: Limits): void {
     if (maxListLength !== undefined && (node.op === "in" || node.op === "nin") && Array.isArray(node.operand) && node.operand.length > maxListLength) {
       throw limitError(`the ${node.op} list has more than ${maxListLength} items`, node.path);
     }
-    if (maxRegexLength !== undefined && node.op === "regex") {
-      const length = node.operand instanceof RegExp ? node.operand.source.length : String(node.operand).length;
-      if (length > maxRegexLength) throw limitError(`the regular expression is longer than ${maxRegexLength} characters`, node.path);
+    if (node.op === "regex") {
+      const source = node.operand instanceof RegExp ? node.operand.source : String(node.operand);
+      if (maxRegexLength !== undefined && source.length > maxRegexLength) throw limitError(`the regular expression is longer than ${maxRegexLength} characters`, node.path);
+      // D65: measured before the pattern is compiled or sent anywhere.
+      if (maxRegexComplexity !== undefined && maxRegexComplexity !== Infinity) {
+        const complexity = regexComplexity(source);
+        if (complexity > maxRegexComplexity) {
+          throw limitError(
+            complexity === Infinity
+              ? "the regular expression repeats a group that can match in more than one way, or uses a backreference or a recursion"
+              : `the regular expression has complexity ${complexity}, above the limit of ${maxRegexComplexity}`,
+            node.path,
+          );
+        }
+      }
+    }
+    // D66: the length of a like pattern, counted as maxRegexLength counts.
+    if (maxLikeLength !== undefined && node.op === "like" && typeof node.operand === "string" && node.operand.length > maxLikeLength) {
+      throw limitError(`the like pattern is longer than ${maxLikeLength} characters`, node.path);
     }
   });
 }

@@ -10,7 +10,7 @@ export type { Ejson, MongoOptions, NativeContext, NativeValue } from "./ejson.ts
 /** D23: conformance declaration of this translator. */
 export const conformance = Object.freeze({
   spec: "unquery",
-  version: "0.2.0",
+  version: "0.3.0",
   translator: "mongodb",
   level: "Core",
   sets: Object.freeze(["Array", "Regex"]),

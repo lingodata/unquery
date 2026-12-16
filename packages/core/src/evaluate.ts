@@ -5,7 +5,7 @@ import { collationKey, DEFAULT_COLLATION, unsupportedCollation } from "./collati
 import { LIKE_ANY, LIKE_ONE, likeTokens } from "./like.ts";
 import { assertSupported, checkCondition, CORE_OPERATORS, OPERATOR_SETS, type Condition, type Filter, type Operator } from "./model.ts";
 import { extensionView } from "./operand.ts";
-import { assertBuiltinDepth } from "./options.ts";
+import { assertBuiltinDepth, assertRegexComplexity } from "./options.ts";
 import { compareValues, isPlainObject, MISSING, valuesEqual, type ValueView } from "./values.ts";
 
 export { MISSING } from "./values.ts";
@@ -289,12 +289,18 @@ export interface MatchOptions {
    * (COLLATION_UNSUPPORTED_FAIL): the evaluator honours no native collation.
    */
   collation?: (path: Path) => string | undefined;
+  /**
+   * D65: the largest complexity of a `regex` operand (`regexComplexity`); default `DEFAULT_MAX_REGEX_COMPLEXITY` (2),
+   * `Infinity` turns the check off. Checked before any pattern is compiled; above it, `SEC_LIMITS_FAIL`.
+   */
+  maxRegexComplexity?: number;
 }
 
 /** Compiles `filter` once (support check, like/regex compilation) into a document predicate. */
 export function createMatcher(filter: Filter, options?: MatchOptions): (doc: unknown) => boolean {
   assertBuiltinDepth(filter); // M2: iterative, before the recursive walks below
   assertSupported(filter, evaluatorOperators, "the in-memory evaluator");
+  assertRegexComplexity(filter, options?.maxRegexComplexity); // D65: before any RegExp is built
   const codec = options?.ecson;
   return compile(filter, false, { codec, view: extensionView(codec), collationOf: options?.collation });
 }

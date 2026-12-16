@@ -1,7 +1,7 @@
 {
   "format": 1,
   "spec": "unquery",
-  "specVersion": "0.2.0",
+  "specVersion": "0.3.0",
   "title": "MongoDB translator: $rel and $error with the References and Error type sets turned off (D49, D51)",
   "descriptions": {"note": "The file declares no typeSets, so the runner gives the parser and the translator a codec with the core type set only: $rel and $error are unknown tags, and a Rel or an error object is a class the codec does not know."},
   "cases": [

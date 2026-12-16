@@ -42,6 +42,11 @@ export interface MongoOptions {
    * conditions that name none; `undefined` means `exact`. Not asked inside an `elemMatch` operand (relative paths).
    */
   collation?: (path: Path) => string | undefined;
+  /**
+   * D65: the largest complexity of a `regex` operand (`regexComplexity` of `@unquery/core`); default
+   * `DEFAULT_MAX_REGEX_COMPLEXITY` (2), `Infinity` turns the check off. Above it, `SEC_LIMITS_FAIL`.
+   */
+  maxRegexComplexity?: number;
 }
 
 const INT32_MIN = -(2 ** 31);

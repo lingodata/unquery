@@ -481,3 +481,10 @@ test("elemMatch document form on json elements", () => {
   const f = toPostgresWhere(condition(["j"], "elemMatch", and([elementCondition(["p"], "gt", 10)])), json());
   assert.match(f.text, /AS m1\(v\) WHERE EXISTS \(SELECT 1 FROM \(SELECT CASE WHEN jsonb_typeof\(p\.v\) = 'object' THEN p\.v -> \$1::text END AS v FROM \(SELECT m1\.v AS v\) AS p\(v\)\) AS c\(v\)/);
 });
+
+test("maxRegexComplexity is on by default and can be raised or turned off (D65)", () => {
+  const fields = { s: { column: "s", type: "string" as const } };
+  assertCode(() => toPostgresWhere(condition(["s"], "regex", /^(a+)+$/), { fields }), "SEC_LIMITS_FAIL", "limit");
+  toPostgresWhere(condition(["s"], "regex", /^(a+)+$/), { fields, maxRegexComplexity: Infinity });
+  toPostgresWhere(condition(["s"], "regex", /.*.*.*x/), { fields, maxRegexComplexity: 3 });
+});

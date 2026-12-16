@@ -1,7 +1,7 @@
 {
   "format": 1,
   "spec": "unquery",
-  "specVersion": "0.2.0",
+  "specVersion": "0.3.0",
   "title": "Values of the References and Error type sets with the default codec (D49)",
   "typeSets": [
     "references",

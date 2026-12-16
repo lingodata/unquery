@@ -1,4 +1,4 @@
-import { assertBuiltinDepth, assertSupported, checkCondition, COLLATION_OPERATORS, CORE_OPERATORS, evaluate, forEachCondition, parsePath, UnQueryError } from "@unquery/core";
+import { assertBuiltinDepth, assertRegexComplexity, assertSupported, checkCondition, COLLATION_OPERATORS, CORE_OPERATORS, evaluate, forEachCondition, parsePath, UnQueryError } from "@unquery/core";
 import type { Condition, Filter, Operator, Path } from "@unquery/core";
 import { createCodec, type Codec } from "@ecson/core";
 import { textKey } from "./collation.ts";
@@ -39,6 +39,11 @@ export interface PostgresOptions {
    * conditions that name none; `undefined` means `exact`. Not asked inside an `elemMatch` operand (relative paths).
    */
   collation?: (path: Path) => string | undefined;
+  /**
+   * D65: the largest complexity of a `regex` operand (`regexComplexity` of `@unquery/core`); default
+   * `DEFAULT_MAX_REGEX_COMPLEXITY` (2), `Infinity` turns the check off. Above it, `SEC_LIMITS_FAIL`.
+   */
+  maxRegexComplexity?: number;
 }
 
 export interface PostgresQuery {
@@ -280,6 +285,7 @@ function translate(filter: Filter, ctx: Context): string {
 export function toPostgresWhere(filter: Filter, options: PostgresOptions = {}): PostgresQuery {
   assertBuiltinDepth(filter); // M2: iterative, before the recursive walks below
   assertSupported(filter, supportedOperators, NAME);
+  assertRegexComplexity(filter, options.maxRegexComplexity); // D65: before the pattern reaches the database
   forEachCondition(filter, (c) => checkCondition(c, options.ecson)); // hand-built nodes bypass condition()
   const ctx = buildContext(options);
   const text = translate(filter, ctx);

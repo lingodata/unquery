@@ -1,7 +1,7 @@
 {
   "format": 1,
   "spec": "unquery",
-  "specVersion": "0.2.0",
+  "specVersion": "0.3.0",
   "title": "Field paths (spec 1.2)",
   "cases": [
     {"name": "plain segments", "rule": "PATH_DOT_NOTATION", "op": "parsePath", "input": "address.city", "expect": ["address", "city"]},

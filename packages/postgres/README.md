@@ -54,6 +54,7 @@ const { rows } = await client.query(`SELECT * FROM orders WHERE ${text}`, params
 - `nativeValue?: (context) => JsonValue | undefined`: the stored form of a typed value inside `json` columns, for example a reference: `({ tag, payload }) => tag === "$rel" ? { $rel: payload } : undefined`. The context has `tag`, `payload` (the ECSON tree's value), `value` (the host value) and `encode(nested)` (the stored form of a nested value, or `undefined`). Returning `undefined` means the caller never stores such a value there.
 - `escapeName?: (name) => string`: the stored name of a member inside `json` columns, applied to path segments and to operand member names. Default: ECSON's escape, one more `$` before a name that starts with `$` (`$a` is stored as `$$a`).
 - `collation?: (path) => string | undefined`: the declared collation of a field (the CRUD Schema's `collation` keyword), for the conditions that name none; see "Text collation".
+- `maxRegexComplexity?: number`: the largest complexity of a `regex` operand (D65), checked before the pattern is bound; default 2 (`DEFAULT_MAX_REGEX_COMPLEXITY` of `@unquery/core`, whose README defines the measure), `Infinity` turns it off. Above it, `SEC_LIMITS_FAIL`.
 
 `FieldMapping`:
 
@@ -130,6 +131,7 @@ Under it, plain `jsonb` equality is the model's equality (numbers by value, obje
 
 - Array columns are one-dimensional; `size` counts `cardinality`.
 - `regex` follows PostgreSQL's dialect and the column's collation for case folding (`~*`); simple ASCII patterns agree with ECMAScript, others may not (`REGEX_DIALECT`).
+- The limits of `@unquery/core` look at the filter only; a server facing untrusted clients also sets `statement_timeout` on the queries it runs.
 - A `time` column may hold `24:00:00`, which no Temporal value is; the caller does not store it.
 - `json` columns are exact only under the storage contract above; a value written by another tool outside it (for example `1.0000000000000001`, which is the double `1` but a different `numeric`) may compare differently.
 - The geospatial set is not supported (`OPS_UNSUPPORTED_FAIL`).
