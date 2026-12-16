@@ -39,9 +39,10 @@ code: SEC_LIMITS
 requirement: MAY
 text: >
   An implementation MAY limit the nesting depth of filters, the number of
-  conditions, the size of `@in` and `@nin` lists and the complexity of
-  regular expressions, measured for example by the length of the pattern
-  or by nested quantifiers.
+  conditions, the size of `@in` and `@nin` lists, the length of `like`
+  patterns and the complexity of regular expressions, measured for example
+  by the length of the pattern, by nested or consecutive quantifiers or by
+  backreferences.
 ```
 
 ```yaml rule
@@ -53,7 +54,7 @@ text: >
 ```
 
 :::note[Rationale]
-Regular expressions with nested quantifiers can take exponential time to evaluate (ReDoS), and very large or deep filters can exhaust a data source. Truncating a filter would silently return documents that the client did not ask for.
+Regular expressions with nested quantifiers can take exponential time to evaluate (ReDoS), and very large or deep filters can exhaust a data source. Consecutive unbounded quantifiers (`.*.*.*x`) take polynomial time, still enough to stall a server on a long string, and a backreference makes matching harder still; the length of a pattern alone does not catch them. A `like` pattern is matched by a data source, often through a regular expression or a backtracking matcher, so its length and its number of `%` matter too. These limits look at the filter only; a server facing untrusted clients also sets a time limit on the queries it sends to a data source. Truncating a filter would silently return documents that the client did not ask for.
 :::
 
 ## 5.3 Access to fields

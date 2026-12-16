@@ -8,7 +8,19 @@ title: Changes
 
 This section is informative. It lists, by rule code, what each version changed from the previous one. Rules added in a version carry `since` with that version.
 
-## 8.1 Version 0.2.0
+## 8.1 Version 0.3.0
+
+Changes from 0.2.0. Security audit of 2026-12-15 (spec issue S20).
+
+**Changed**
+
+- `SEC_LIMITS`: the limits an implementation MAY set also name the length of `like` patterns, and the complexity of regular expressions may also be measured by consecutive quantifiers or by backreferences, not only by the length of the pattern or by nested quantifiers.
+
+**Clarified, no change in behavior**
+
+- The rationale of section 5.2: consecutive unbounded quantifiers take polynomial time and backreferences are harder still, so the length of a pattern is not enough; `like` patterns are matched by the data source; a server facing untrusted clients also sets a time limit on its queries.
+
+## 8.2 Version 0.2.0
 
 Changes from 0.1.1. Text collations (section 1.3.2).
 
@@ -29,7 +41,7 @@ Changes from 0.1.1. Text collations (section 1.3.2).
 
 - The note "For providers" under `PROVIDER_EXACT_OR_FAIL`: Notion's text comparison (measured 2026-12-14) is offered only as the native collation `notion`.
 
-## 8.2 Version 0.1.1
+## 8.3 Version 0.1.1
 
 Changes from 0.1.0, the version published on 2026-11-30. No rule changed.
 
