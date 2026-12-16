@@ -1,8 +1,12 @@
 # Publishes the packages of this monorepo to npm.
 #
 # Authentication: trusted publishing (OIDC) only, configured on npm for this workflow in each package; no token.
-# It needs `id-token: write`, npm >= 11.5.1 and no registry-url in setup-node.
+# It needs `id-token: write` (granted to the publish job only), npm >= 11.5.1 and no registry-url in setup-node.
 # Provenance only when the repository is public (npm does not generate it for private repositories).
+#
+# Supply chain: actions pinned by commit SHA (the tag in a comment), Bun, Node and npm at exact versions; with
+# every LingoData dependency on npm (`full`), the install must match bun.lock. The run refuses a commit that is
+# not on main, whatever the tag or the dispatched ref.
 #
 # Every step is idempotent: versions already on npm are skipped. Packages whose dependencies on the other LingoData
 # repos are not on npm yet are left out of the run (see scripts/release.ts).
@@ -24,7 +28,6 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 concurrency:
   group: release
@@ -33,23 +36,43 @@ concurrency:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     env:
       PACKAGES: ${{ inputs.packages }}
       TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
     steps:
-      - uses: actions/checkout@v4
+      # Full history, so the next step can tell whether the commit is on main.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
 
-      - uses: oven-sh/setup-bun@v2
+      - name: The commit is on main
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          case "$REF" in
+            refs/heads/main | refs/tags/v*) ;;
+            *) echo "::error::release runs from main or a v* tag, not $REF"; exit 1 ;;
+          esac
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_SHA ($REF) is not on main"
+            exit 1
+          fi
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.2.19
 
       # No registry-url: it writes an .npmrc with a placeholder token that prevents the OIDC exchange.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 24
+          node-version: 24.24.0
 
-      - name: npm >= 11.5.1 (trusted publishing)
-        run: npm install -g npm@^11.5.1 && npm --version
+      # Exact version (trusted publishing needs >= 11.5.1).
+      - name: npm 11.21.3 (trusted publishing)
+        run: npm install -g npm@11.21.3 && npm --version
 
       - name: Plan
         id: plan
@@ -62,10 +85,15 @@ jobs:
       - name: Install
         env:
           FULL: ${{ steps.plan.outputs.full }}
+        # With every dependency on npm, bun.lock must match package.json (no fallback). Only when the previous step
+        # left packages out (D46) does the manifest differ from bun.lock, so the install resolves without it.
         run: |
-          if [ "$FULL" = "true" ] && bun install --frozen-lockfile; then exit 0; fi
-          echo "::warning::bun.lock does not match package.json (first publication or workspace left out); installing without --frozen-lockfile"
-          bun install
+          if [ "$FULL" = "true" ]; then
+            bun install --frozen-lockfile
+          else
+            echo "::warning::packages left out (their LingoData dependencies are not on npm yet), so package.json no longer matches bun.lock; installing without --frozen-lockfile"
+            bun install
+          fi
 
       - name: Build, typecheck, tests, conformance
         run: bun scripts/release.ts verify --packages "$PACKAGES"
