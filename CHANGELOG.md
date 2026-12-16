@@ -57,3 +57,7 @@
 ## 2026-12-15
 
 - [Text collations](docs/changelog/2026-12-15-collation.md) (D61 to D63): UnQuery 0.2.0, section 1.3.2: the named collations `exact` (default), `case-insensitive` and `case-accent-insensitive`, native collations named by providers, `@collate` in JSON, `COLLATE 'name'` in SQL and the `~` query string shortcut (`COLLATION_*`, `JSON_COLLATE`, `SQL_COLLATE`, `QS_COLLATE_SHORTCUT`); `@unquery/core` 0.3.0 evaluates the named collations exactly, `@unquery/postgres` 0.3.0 honours them with `casefold` and the `Mn` ranges and native `postgres:<name>` collations, `@unquery/mongodb` 0.4.0 returns the query's `collation` option (`toMongoQuery`) for native `mongodb:<locale>[/<strength>]` collations and refuses the named ones. Not published.
+
+## 2026-12-16
+
+- Security audit fixes that change no contract (D64): `like` with a literal run of hundreds of thousands of code points no longer throws `RangeError` in the evaluator; the core README documents that `canRead` receives array indexes as numbers, and the conformance runner's `hiddenFields` skip them; workflows pin actions by commit SHA and tools at exact versions, the release requires a matching `bun.lock` when every dependency is on npm, grants `id-token: write` to the publish job only and refuses commits that are not on `main`. No package version changes.
