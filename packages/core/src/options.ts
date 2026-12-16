@@ -15,6 +15,11 @@ export interface Limits {
 
 export interface ParseOptions {
   limits?: Limits;
+  /**
+   * SEC_HIDDEN_FIELDS (D20): called with the full path of every condition; only `true` allows the field. Array
+   * indexes arrive as numbers (`items[0].secret` is `["items", 0, "secret"]`), so a check by field names must skip
+   * them, or a hidden `items.secret` would be readable as `items[0].secret`.
+   */
   canRead?: (path: Path) => boolean;
   /** Codec for ECSON extension types (D21); defaults to the built-in ECSON types. */
   ecson?: Codec;

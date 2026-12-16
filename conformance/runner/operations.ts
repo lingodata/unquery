@@ -92,15 +92,19 @@ function describedFilter(description: unknown, codec?: Codec, element = false): 
 }
 
 // Vector options are JSON. `hiddenFields` (dot paths, parsed with parsePath) becomes `canRead`, which
-// rejects a path that equals a hidden field or lies below one (SEC_HIDDEN_FIELDS). `codec` (D47)
-// becomes `ecson`.
+// rejects a path that equals a hidden field or lies below one (SEC_HIDDEN_FIELDS). `canRead` receives array
+// indexes as numbers (`items[0].secret` is ["items", 0, "secret"]), so a hidden field without an index is compared
+// with the path without its indexes: it hides the field in every element. `codec` (D47) becomes `ecson`.
 function parseOptions(options: unknown, codec?: Codec): QueryStringOptions | undefined {
   if (options === undefined) return codec === undefined ? undefined : { ecson: codec };
   const { hiddenFields, ...rest } = options as QueryStringOptions & { hiddenFields?: string[] };
   const ecson = codec === undefined ? {} : { ecson: codec };
   if (hiddenFields === undefined) return { ...rest, ...ecson };
   const hidden = hiddenFields.map((f) => parsePath(f));
-  const canRead = (path: Path): boolean => !hidden.some((h) => h.length <= path.length && h.every((segment, i) => segment === path[i]));
+  const below = (h: Path, path: Path): boolean => h.length <= path.length && h.every((segment, i) => segment === path[i]);
+  const names = (path: Path): Path => path.filter((segment) => typeof segment !== "number");
+  const canRead = (path: Path): boolean =>
+    !hidden.some((h) => (h.some((segment) => typeof segment === "number") ? below(h, path) : below(h, names(path))));
   return { ...rest, ...ecson, canRead };
 }
 

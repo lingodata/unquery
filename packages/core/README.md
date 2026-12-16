@@ -53,7 +53,16 @@ Options accepted by the three parsers (and by `checkLimits` and `assertReadable`
 - `limits.maxConditions`: total conditions in the final filter (in the query string, of the filter combined from all keys).
 - `limits.maxListLength`: items in an `in` or `nin` list.
 - `limits.maxRegexLength`: length of the text of a `regex` regular expression.
-- `canRead(path)`: returns `true` for the fields the client may read; any other result forbids the field (fails closed) and the parser fails with `SEC_HIDDEN_FIELDS`.
+- `canRead(path)`: returns `true` for the fields the client may read; any other result forbids the field (fails closed) and the parser fails with `SEC_HIDDEN_FIELDS`. The path is the condition's full path (inside `@elemMatch`, the array path followed by the relative one), and array indexes arrive as numbers: `items[0].secret` is `["items", 0, "secret"]`. A list of hidden fields by name must skip the numbers, or a hidden `items.secret` stays readable as `items[0].secret`:
+
+```ts
+const hidden = [["salary"], ["items", "secret"]];
+const canRead = (path: Path): boolean => {
+  const names = path.filter((segment) => typeof segment !== "number"); // drop the array indexes
+  return !hidden.some((h) => h.length <= names.length && h.every((segment, i) => segment === names[i]));
+};
+parseJsonFilter({ "items[0].secret": 1 }, { canRead }); // fails with SEC_HIDDEN_FIELDS
+```
 
 An exceeded limit fails with `SEC_LIMITS_FAIL`; the filter is never truncated or simplified. Independently of `limits`, there is a built-in ceiling of 256 nesting levels during parsing, which protects the stack against hostile input. A limit that is not a non-negative integer throws `TypeError`.
 

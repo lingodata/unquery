@@ -72,8 +72,9 @@ export function checkLimits(filter: Filter, limits: Limits): void {
 
 /**
  * SEC_HIDDEN_FIELDS, D20: fails on the first condition whose path `canRead` does not allow. Inside an
- * elemMatch operand the path is the array path followed by the relative path (D37).
- * Fails closed: only a `true` result allows the field.
+ * elemMatch operand the path is the array path followed by the relative path (D37). The path is the
+ * condition's own, so array indexes are numbers (`items[0].secret` is `["items", 0, "secret"]`): a check by
+ * field names must skip them. Fails closed: only a `true` result allows the field.
  */
 export function assertReadable(filter: Filter, canRead: (path: Path) => boolean): void {
   walk(filter, (node, _depth, prefix) => {
