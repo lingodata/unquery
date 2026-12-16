@@ -197,6 +197,21 @@ test("evaluator: order and like under a collation", () => {
   assert.equal(evaluate(CI("n", "like", "a%", ci), { n: 5 }), false);
 });
 
+// The literal runs of a long `like` pattern go through the key transform without spreading them into a call
+// (a spread of a few hundred thousand arguments throws RangeError, not UnQueryError); the match is unchanged.
+test("evaluator: like with a literal run of hundreds of thousands of code points", () => {
+  const n = 300_000;
+  const ci = "case-insensitive";
+  const cai = "case-accent-insensitive";
+  assert.equal(evaluate(CI("n", "like", `${"a".repeat(n)}%`, "exact"), { n: `${"a".repeat(n)}b` }), true);
+  assert.equal(evaluate(CI("n", "like", `${"a".repeat(n)}%`, "exact"), { n: `${"a".repeat(n - 1)}b` }), false);
+  assert.equal(evaluate(CI("n", "like", `%${"a".repeat(n)}`, ci), { n: `x${"A".repeat(n)}` }), true);
+  assert.equal(evaluate(CI("n", "like", `${"ß".repeat(n)}_`, ci), { n: `${"SS".repeat(n)}!` }), true); // the run doubles when folded
+  assert.equal(evaluate(CI("n", "like", `${"ß".repeat(n)}_`, ci), { n: `${"SS".repeat(n)}` }), false);
+  assert.equal(evaluate(CI("n", "like", `${"é".repeat(n)}%`, cai), { n: `${"E".repeat(n)}` }), true);
+  assert.equal(evaluate(CI("n", "like", `${"😀".repeat(n)}_`, "exact"), { n: `${"😀".repeat(n)}x` }), true); // astral code points
+});
+
 test("evaluator: case-accent-insensitive", () => {
   const cai = "case-accent-insensitive";
   assert.equal(evaluate(CI("n", "eq", "Ângela", cai), { n: "angela" }), true);

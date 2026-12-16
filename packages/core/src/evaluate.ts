@@ -124,19 +124,21 @@ const codePoints = (s: string): number[] => Array.from(s, (c) => c.codePointAt(0
 
 // COLLATION_NAMED on `like` (D61): the literal characters of the pattern go through the collation's key transform,
 // run by run, so a folding that changes the length (`ß` to `ss`) is the same on both sides; `%`, `_` and the
-// escaped characters are tokens, outside the transform.
+// escaped characters are tokens, outside the transform. The run is built and copied with loops, not spread into
+// a call: a pattern of a few hundred thousand code points would exceed the engine's argument limit (RangeError).
 function collateTokens(tokens: readonly number[], key: (s: string) => string): number[] {
   const out: number[] = [];
-  let run: number[] = [];
+  let run = "";
   const flush = (): void => {
-    if (run.length > 0) out.push(...codePoints(key(String.fromCodePoint(...run))));
-    run = [];
+    if (run.length === 0) return;
+    for (const c of key(run)) out.push(c.codePointAt(0) as number);
+    run = "";
   };
   for (const token of tokens) {
     if (token === LIKE_ANY || token === LIKE_ONE) {
       flush();
       out.push(token);
-    } else run.push(token);
+    } else run += String.fromCodePoint(token);
   }
   flush();
   return out;
