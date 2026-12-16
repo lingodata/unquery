@@ -42,8 +42,8 @@ Rules: 91. Covered: 82. Skipped only: 0. No vector: 0. Not testable: 5. Optional
 | COLLATION_RESOLVE | MUST | 01-query-model.md | covered | 7 | 0 | 4 (0) | 2 (0) | 1 (0) |
 | COLLATION_OPERATORS | MUST | 01-query-model.md | covered | 12 | 0 | 10 (0) | 1 (0) | 1 (0) |
 | COLLATION_UNSUPPORTED_FAIL | MUST | 01-query-model.md | covered | 11 | 0 | 2 (0) | 6 (0) | 3 (0) |
-| OPS_CORE | MUST | 01-query-model.md | covered | 115 | 0 | 43 (0) | 38 (0) | 34 (0) |
-| LIKE_ESCAPE | MUST | 01-query-model.md | covered | 45 | 0 | 32 (0) | 6 (0) | 7 (0) |
+| OPS_CORE | MUST | 01-query-model.md | covered | 116 | 0 | 43 (0) | 39 (0) | 34 (0) |
+| LIKE_ESCAPE | MUST | 01-query-model.md | covered | 47 | 0 | 32 (0) | 8 (0) | 7 (0) |
 | OPS_SETS | MAY | 01-query-model.md | covered | 29 | 0 | 21 (0) | 3 (0) | 5 (0) |
 | OPS_UNSUPPORTED_FAIL | MUST | 01-query-model.md | covered | 14 | 0 | 8 (0) | 3 (0) | 3 (0) |
 | GEO_GEOJSON | MUST | 01-query-model.md | covered | 7 | 0 | 7 (0) | 0 (0) | 0 (0) |
@@ -91,8 +91,8 @@ Rules: 91. Covered: 82. Skipped only: 0. No vector: 0. Not testable: 5. Optional
 | QS_Q_FILTER | MUST | 04-query-string.md | covered | 7 | 0 | 7 (0) | 0 (0) | 0 (0) |
 | SEC_BOUND_PARAMETERS | MUST | 05-security.md | covered (provider rule) | 19 | 0 | 0 (0) | 7 (0) | 12 (0) |
 | SEC_QUOTE_FIELDS | MUST | 05-security.md | covered (provider rule) | 18 | 0 | 0 (0) | 4 (0) | 14 (0) |
-| SEC_LIMITS | MAY | 05-security.md | covered | 8 | 0 | 8 (0) | 0 (0) | 0 (0) |
-| SEC_LIMITS_FAIL | MUST | 05-security.md | covered | 20 | 0 | 20 (0) | 0 (0) | 0 (0) |
+| SEC_LIMITS | MAY | 05-security.md | covered | 17 | 0 | 15 (0) | 1 (0) | 1 (0) |
+| SEC_LIMITS_FAIL | MUST | 05-security.md | covered | 30 | 0 | 28 (0) | 1 (0) | 1 (0) |
 | SEC_HIDDEN_FIELDS | SHOULD | 05-security.md | covered | 9 | 0 | 9 (0) | 0 (0) | 0 (0) |
 | CONFORMANCE_DECLARE | MUST | 06-conformance.md | not testable | 0 | 0 | 0 (0) | 0 (0) | 0 (0) |
 | MEDIA_TYPES | SHOULD | 06-conformance.md | not testable | 0 | 0 | 0 (0) | 0 (0) | 0 (0) |

@@ -170,6 +170,7 @@ Format: file, rule, problem, adopted interpretation, proposal.
 - **Interpretation:** optional limit by the size of the `source`.
 - **Proposal:** suggest metrics (size, nested quantifiers).
 - **Status:** resolved by the spec on 2026-11-27 (`SEC_LIMITS` gives pattern size and nested quantifiers as examples, without obligation). No change: the optional limit is still by the size of the `source`.
+- **Status (2026-12-16):** reopened by the security audit of 2026-12-15: the size of the `source` does not catch consecutive quantifiers (`.*.*.*x`, polynomial) or backreferences, and the core enforced nothing by default. Spec 0.3.0 names consecutive quantifiers, backreferences and the length of `like` patterns in `SEC_LIMITS` (still MAY); the core measures complexity with `regexComplexity` and limits it by default (D65), and adds `maxLikeLength` (D66).
 
 ## S21 Lone UTF-16 surrogates in paths and strings
 
