@@ -45,7 +45,7 @@
     "access": "public"
   },
   "dependencies": {
-    "@ecson/core": "^0.2.0",
+    "@ecson/core": "^0.3.0",
     "@unquery/core": "workspace:^"
   }
 }

@@ -43,8 +43,8 @@
     "access": "public"
   },
   "dependencies": {
-    "@ecson/bson": "^0.2.0",
-    "@ecson/core": "^0.2.0",
+    "@ecson/bson": "^0.3.0",
+    "@ecson/core": "^0.3.0",
     "@unquery/core": "workspace:^"
   }
 }

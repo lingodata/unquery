@@ -22,8 +22,8 @@
     "verify": "bun scripts/release.ts verify --all"
   },
   "devDependencies": {
-    "@ecson/bson": "^0.2.0",
-    "@ecson/core": "^0.2.0",
+    "@ecson/bson": "^0.3.0",
+    "@ecson/core": "^0.3.0",
     "@electric-sql/pglite": "~0.5",
     "@types/node": "^24",
     "mongodb": "^7.0.0",
